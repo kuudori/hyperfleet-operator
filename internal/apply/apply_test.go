@@ -34,6 +34,7 @@ import (
 const (
 	api            = "api"
 	deploymentKind = "Deployment"
+	testNamespace  = "hyperfleet-system"
 )
 
 // TestObjectsRefreshesRenderedObjects verifies the contract internal/bundle
@@ -197,4 +198,42 @@ func TestObjectsRefreshUsesProvidedReader(t *testing.T) {
 	g.Expect(written.OwnerReferences).NotTo(BeEmpty())
 	g.Expect(written.Spec.Template.Spec.Containers).To(HaveLen(1))
 	g.Expect(written.Spec.Template.Spec.Containers[0].Image).To(Equal("example.com/api:latest"))
+}
+
+// TestObjectAppliesWithoutStampingAnOwner verifies Object leaves ownership to
+// the caller: an object without an owner reference is stored without one, and
+// a reference the caller set is stored as given.
+func TestObjectAppliesWithoutStampingAnOwner(t *testing.T) {
+	g := NewWithT(t)
+
+	scheme := runtime.NewScheme()
+	g.Expect(corev1.AddToScheme(scheme)).To(Succeed())
+	c := fake.NewClientBuilder().WithScheme(scheme).Build()
+
+	newConfigMap := func(name string) *corev1.ConfigMap {
+		return &corev1.ConfigMap{
+			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "ConfigMap"},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNamespace},
+			Data:       map[string]string{"key": "value"},
+		}
+	}
+
+	unowned := newConfigMap("unowned")
+	g.Expect(Object(context.Background(), c, unowned)).To(Succeed())
+
+	owned := newConfigMap("owned")
+	owned.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: "v1", Kind: "ConfigMap", Name: "parent", UID: "parent-uid",
+	}}
+	g.Expect(Object(context.Background(), c, owned)).To(Succeed())
+
+	storedUnowned := &corev1.ConfigMap{}
+	g.Expect(c.Get(context.Background(), client.ObjectKeyFromObject(unowned), storedUnowned)).To(Succeed())
+	g.Expect(storedUnowned.OwnerReferences).To(BeEmpty())
+	g.Expect(storedUnowned.Data).To(Equal(unowned.Data))
+
+	storedOwned := &corev1.ConfigMap{}
+	g.Expect(c.Get(context.Background(), client.ObjectKeyFromObject(owned), storedOwned)).To(Succeed())
+	g.Expect(storedOwned.OwnerReferences).To(HaveLen(1))
+	g.Expect(storedOwned.OwnerReferences[0].Name).To(Equal("parent"))
 }

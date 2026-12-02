@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,7 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -48,6 +50,7 @@ import (
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/component/sentinel"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/controller"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/metrics"
+	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/registrationpolicy"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/servicemonitor"
 	// +kubebuilder:scaffold:imports
 )
@@ -62,6 +65,7 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
+	utilruntime.Must(apiextensionsv1.AddToScheme(scheme))
 	utilruntime.Must(hyperfleetv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
@@ -239,8 +243,11 @@ func main() {
 		// informers must not list or watch the same resource types cluster-wide.
 		// This cache scope is intentionally kept in lockstep with the namespaced
 		// operand RBAC markers in internal/controller/hyperfleetconfig_controller.go.
+		// The registration policy informers watch only their named objects, in
+		// lockstep with the name-limited RBAC markers in
+		// internal/registrationpolicy/controller.go.
 		Cache: cache.Options{
-			ByObject: namespacedCacheByObject(operatorNamespace),
+			ByObject: cacheByObject(operatorNamespace),
 		},
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the
@@ -307,6 +314,13 @@ func main() {
 		BrokerInfo:        brokerInfo,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "HyperFleetConfig")
+		os.Exit(1)
+	}
+	if err := (&registrationpolicy.Reconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "registration-admission-policy")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
@@ -380,6 +394,14 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+// cacheByObject scopes the namespaced operand informers to the operator
+// namespace and the registration policy informers to their named objects.
+func cacheByObject(operatorNamespace string) map[client.Object]cache.ByObject {
+	byObject := namespacedCacheByObject(operatorNamespace)
+	maps.Copy(byObject, registrationpolicy.CacheByObject())
+	return byObject
 }
 
 func namespacedCacheByObject(operatorNamespace string) map[client.Object]cache.ByObject {

@@ -22,10 +22,14 @@ import (
 	"testing"
 
 	sentinel "github.com/openshift-hyperfleet/hyperfleet-operator/internal/component/sentinel"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -74,6 +78,43 @@ func TestNamespacedCacheByObject(t *testing.T) {
 		}
 	}
 
+}
+
+func cacheConfigsByType(byObject map[client.Object]cache.ByObject) map[reflect.Type]cache.ByObject {
+	configs := make(map[reflect.Type]cache.ByObject, len(byObject))
+	for object, config := range byObject {
+		configs[reflect.TypeOf(object)] = config
+	}
+	return configs
+}
+
+func TestCacheByObjectKeepsNamespacedScopeAndAddsPolicyObjects(t *testing.T) {
+	t.Parallel()
+
+	const operatorNamespace = "test-operator"
+	got := cacheConfigsByType(cacheByObject(operatorNamespace))
+	namespaced := cacheConfigsByType(namespacedCacheByObject(operatorNamespace))
+
+	for objectType, want := range namespaced {
+		if !reflect.DeepEqual(got[objectType].Namespaces, want.Namespaces) {
+			t.Errorf("cacheByObject() scope of %v = %v, want %v", objectType, got[objectType].Namespaces, want.Namespaces)
+		}
+	}
+
+	policyTypes := []reflect.Type{
+		reflect.TypeFor[*apiextensionsv1.CustomResourceDefinition](),
+		reflect.TypeFor[*admissionregistrationv1.ValidatingAdmissionPolicy](),
+		reflect.TypeFor[*admissionregistrationv1.ValidatingAdmissionPolicyBinding](),
+	}
+	for _, objectType := range policyTypes {
+		config, ok := got[objectType]
+		if !ok || config.Field == nil || len(config.Namespaces) != 0 {
+			t.Errorf("cache config for %v = %+v, want a metadata.name field selector only", objectType, config)
+		}
+	}
+	if want := len(namespaced) + len(policyTypes); len(got) != want {
+		t.Errorf("cacheByObject() returned %d types, want %d", len(got), want)
+	}
 }
 
 func TestEnvToBrokerInfo_valid(t *testing.T) {

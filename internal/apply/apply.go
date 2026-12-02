@@ -69,21 +69,30 @@ func Objects(
 		if err := ctrl.SetControllerReference(owner, obj, scheme); err != nil {
 			return fmt.Errorf("set controller reference on %s %q: %w", kind, obj.GetName(), err)
 		}
-		// Client.Apply takes an apply configuration rather than a typed object;
-		// converting the rendered object to unstructured yields the same JSON the
-		// old client.Apply patch sent, so the server-side-apply semantics are
-		// unchanged.
-		content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
-		if err != nil {
-			return fmt.Errorf("convert %s %q to unstructured: %w", kind, obj.GetName(), err)
-		}
-		ac := client.ApplyConfigurationFromUnstructured(&unstructured.Unstructured{Object: content})
-		if err := c.Apply(ctx, ac, client.FieldOwner(FieldManager), client.ForceOwnership); err != nil {
-			return fmt.Errorf("apply %s %q: %w", kind, obj.GetName(), err)
+		if err := Object(ctx, c, obj); err != nil {
+			return err
 		}
 		if err := refreshReader.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
 			return fmt.Errorf("refresh %s %q after apply: %w", kind, obj.GetName(), err)
 		}
+	}
+	return nil
+}
+
+// Object applies one object with server-side apply under FieldManager and
+// ForceOwnership. Unlike Objects, it sets no owner reference, so the caller
+// sets any owner first. The object must carry its TypeMeta.
+func Object(ctx context.Context, c client.Client, obj client.Object) error {
+	kind := obj.GetObjectKind().GroupVersionKind().Kind
+	// Client.Apply takes an apply configuration rather than a typed object.
+	// The unstructured form carries the same JSON as the typed object.
+	content, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		return fmt.Errorf("convert %s %q to unstructured: %w", kind, obj.GetName(), err)
+	}
+	ac := client.ApplyConfigurationFromUnstructured(&unstructured.Unstructured{Object: content})
+	if err := c.Apply(ctx, ac, client.FieldOwner(FieldManager), client.ForceOwnership); err != nil {
+		return fmt.Errorf("apply %s %q: %w", kind, obj.GetName(), err)
 	}
 	return nil
 }

@@ -77,6 +77,7 @@ devcontainer as a supported build environment for this branch.
 | `internal/bundle` | Resolves `spec.bundle` into an ordered set of components. |
 | `internal/component` | Component implementations. Each renders desired objects and derives health from the applied objects. |
 | `internal/apply` | Owner-reference handling and server-side apply. |
+| `internal/registrationpolicy` | The admission policy that rejects duplicate registration issuers and partitions, and the controller that keeps it applied. |
 | `config/crd` | Generated CRD manifests. Do not hand-edit generated bases. |
 | `config/rbac` | Generated RBAC plus role aggregation and namespace-scoped operand access. |
 | `config/manager` | Base manager Deployment and image substitutions. |
@@ -90,7 +91,10 @@ devcontainer as a supported build environment for this branch.
 ## Reconciliation model
 
 There is one controller for the singleton `HyperFleetConfig`; components do not
-get independent controllers. At a high level, one reconciliation:
+get independent controllers. A separate controller in `internal/registrationpolicy`
+maintains the registration uniqueness admission policy; it is cluster admission
+configuration, not an operand. At a high level, one `HyperFleetConfig`
+reconciliation:
 
 1. Reads `HyperFleetConfig/cluster` and establishes the operator namespace.
 2. Resolves referenced Secrets.
