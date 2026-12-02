@@ -36,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	hyperfleetv1alpha1 "github.com/openshift-hyperfleet/hyperfleet-operator/api/v1alpha1"
+	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/authorino"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/component/gateway"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/tenant"
 )
@@ -47,6 +48,8 @@ const (
 	issuerC       = "https://c.idp.example.com"
 	issuerD       = "https://d.idp.example.com"
 )
+
+var testSigningKeys = []authorino.SigningKeyRef{{Name: "test-signing-key", Algorithm: gateway.WristbandAlgorithm}}
 
 func TestAuthConfig(t *testing.T) {
 	const saPrefix = "system:serviceaccount:" + testNamespace + ":"
@@ -172,11 +175,11 @@ func TestAuthConfig(t *testing.T) {
 				"require-org", "auth.identity.org_id"),
 		},
 		{
-			// The path is case-sensitive and must be kept as is.
-			name:      "issuer scheme and host are lowercased, the path is kept",
-			providers: idps("HTTPS://IDP.Example.com:8443/realms/Prod"),
+			// Authorino compares the issuer with the token's iss claim as is.
+			name:      "the issuer is used exactly as configured",
+			providers: idps("https://IDP.Example.com:8443/realms/Prod"),
 			check: func(g *WithT, obj *unstructured.Unstructured) {
-				const want = "https://idp.example.com:8443/realms/Prod"
+				const want = "https://IDP.Example.com:8443/realms/Prod"
 				key := humanBlocks(g, obj)[want]
 				g.Expect(key).NotTo(BeEmpty())
 				g.Expect(at[string](g, obj, "spec", "authentication", key, "jwt", "issuerUrl")).To(Equal(want))
@@ -229,16 +232,6 @@ func TestAuthConfig(t *testing.T) {
 			wantErr:   "same issuer",
 		},
 		{
-			name:      "issuers that differ only by host case are rejected",
-			providers: idps("https://IDP.example.com/realms/main", "https://idp.example.com/realms/main"),
-			wantErr:   "same issuer",
-		},
-		{
-			name:      "issuers that differ only by scheme case are rejected",
-			providers: idps("HTTPS://idp.example.com", "https://idp.example.com"),
-			wantErr:   "same issuer",
-		},
-		{
 			name:       "the allowlist admits only the listed ServiceAccounts of the namespace",
 			providers:  idps(issuerA),
 			machineSAs: []string{"hyperfleet-sentinel-clusters", "hyperfleet-sentinel-nodepools"},
@@ -272,7 +265,7 @@ func TestAuthConfig(t *testing.T) {
 			namespace := cmp.Or(tt.namespace, testNamespace)
 
 			if tt.wantErr != "" {
-				obj, err := gateway.AuthConfig(newCR(tt.audience, tt.providers...), namespace, model, tt.machineSAs)
+				obj, err := gateway.AuthConfig(newCR(tt.audience, tt.providers...), namespace, model, tt.machineSAs, testSigningKeys)
 				g.Expect(err).To(MatchError(ContainSubstring(tt.wantErr)))
 				g.Expect(obj).To(BeNil())
 				return
@@ -287,6 +280,32 @@ func TestAuthConfig(t *testing.T) {
 			}
 			tt.check(g, obj)
 		})
+	}
+}
+
+func TestAuthConfig_SigningKeys(t *testing.T) {
+	g := NewWithT(t)
+	model := modelFor(g, hyperfleetv1alpha1.BundleCloudCAPI)
+	keys := []authorino.SigningKeyRef{
+		{Name: "signing-key-new", Algorithm: "RS256"},
+		{Name: "signing-key-old", Algorithm: "RS256"},
+	}
+	obj, err := gateway.AuthConfig(newCR("", idp(issuerA)), testNamespace, model, nil, keys)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(at[map[string]any](g, obj, "spec", "response", "success", "dynamicMetadata", "wristband", "wristband")["signingKeyRefs"]).
+		To(Equal([]any{
+			map[string]any{"name": "signing-key-new", "algorithm": "RS256"},
+			map[string]any{"name": "signing-key-old", "algorithm": "RS256"},
+		}), "every key is listed, in the caller's order")
+
+	for name, bad := range map[string][]authorino.SigningKeyRef{
+		"none":            nil,
+		"empty name":      {{Algorithm: "RS256"}},
+		"wrong algorithm": {{Name: "k", Algorithm: "ES256"}},
+	} {
+		obj, err := gateway.AuthConfig(newCR("", idp(issuerA)), testNamespace, model, nil, bad)
+		g.Expect(err).To(HaveOccurred(), name)
+		g.Expect(obj).To(BeNil(), name)
 	}
 }
 
@@ -317,7 +336,7 @@ func TestAuthConfig_Deterministic(t *testing.T) {
 // render also requires the output to decode strictly into Authorino's schema,
 // so every case doubles as a schema check.
 func render(g *WithT, cr *hyperfleetv1alpha1.HyperFleetConfig, namespace string, model tenant.Model, machineSAs []string) *unstructured.Unstructured {
-	obj, err := gateway.AuthConfig(cr, namespace, model, machineSAs)
+	obj, err := gateway.AuthConfig(cr, namespace, model, machineSAs, testSigningKeys)
 	g.Expect(err).NotTo(HaveOccurred())
 	var decoded authorinov1beta3.AuthConfigSpec
 	g.Expect(runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(

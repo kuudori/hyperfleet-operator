@@ -24,19 +24,15 @@ limitations under the License.
 package gateway
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"maps"
-	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	hyperfleetv1alpha1 "github.com/openshift-hyperfleet/hyperfleet-operator/api/v1alpha1"
+	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/authorino"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/component"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/tenant"
 )
@@ -45,8 +41,11 @@ const gatewayServiceName = "hyperfleet-gateway"
 const AuthorinoName = "authorino"
 
 const (
-	AuthConfigName                = "hyperfleet-auth"
-	WristbandSigningKeySecretName = "hyperfleet-wristband-signing-key"
+	AuthConfigName = "hyperfleet-auth"
+
+	// WristbandAlgorithm is the only algorithm the API verifies. The signing
+	// Secrets must hold an RSA key for RS256.
+	WristbandAlgorithm = "RS256"
 
 	claimHFSystem   = "hf_system"
 	claimHFIdentity = "hf_identity"
@@ -57,15 +56,29 @@ const (
 
 // WristbandIssuer is the issuer URL the API validates wristbands against.
 func WristbandIssuer(namespace string) string {
-	return fmt.Sprintf("https://%s-authorino-oidc.%s.svc:%d/%s/%s/wristband",
-		AuthorinoName, namespace, 8083, namespace, AuthConfigName)
+	return authorino.WristbandIssuer(AuthorinoName, namespace, AuthConfigName, "wristband")
 }
 
 // Render an AuthConfig with which Authorino authenticates machine
 // and human callers, authorizes them, and exchanges the result for a wristband
-// carrying the tenant claims, which is all the API trusts. It fails when two
-// identity providers have the same issuer once the host is lowercased.
-func AuthConfig(cr *hyperfleetv1alpha1.HyperFleetConfig, namespace string, model tenant.Model, machineSAs []string) (*unstructured.Unstructured, error) {
+// carrying the tenant claims, which is all the API trusts.
+//
+// The wristband is signed with the first of signingKeys and every key is
+// published; the caller owns provisioning and rotating the Secrets, this only
+// lists them. It fails when two identity providers have the same issuer, or
+// when signingKeys is empty, repeats a name, or is not RS256.
+func AuthConfig(
+	cr *hyperfleetv1alpha1.HyperFleetConfig,
+	namespace string,
+	model tenant.Model,
+	machineSAs []string,
+	signingKeys []authorino.SigningKeyRef,
+) (*unstructured.Unstructured, error) {
+	keyRefs, err := authorino.SigningKeyRefs(signingKeys, WristbandAlgorithm)
+	if err != nil {
+		return nil, err
+	}
+
 	authn := cr.Spec.Authentication
 	audience := authn.Audience
 	if audience == "" {
@@ -77,8 +90,9 @@ func AuthConfig(cr *hyperfleetv1alpha1.HyperFleetConfig, namespace string, model
 		return nil, err
 	}
 
-	obj := &unstructured.Unstructured{Object: map[string]any{
-		"spec": map[string]any{
+	return authorino.AuthConfig(AuthConfigName, namespace,
+		component.Identity{Name: gatewayServiceName, Component: "gateway", Instance: cr.Name}.Labels(),
+		map[string]any{
 			// Authorino enforces host uniqueness across its watch scope, so only
 			// namespace-qualified names are claimed; a bare Service name or
 			// localhost would collide with another install or AuthConfig.
@@ -88,14 +102,8 @@ func AuthConfig(cr *hyperfleetv1alpha1.HyperFleetConfig, namespace string, model
 			},
 			"authentication": authBlocks,
 			"authorization":  authorization(namespace, model, machineSAs),
-			"response":       response(namespace, audience, model),
-		},
-	}}
-	obj.SetGroupVersionKind(schema.GroupVersionKind{Group: "authorino.kuadrant.io", Version: "v1beta3", Kind: "AuthConfig"})
-	obj.SetName(AuthConfigName)
-	obj.SetNamespace(namespace)
-	obj.SetLabels(component.Identity{Name: gatewayServiceName, Component: "gateway", Instance: cr.Name}.Labels())
-	return obj, nil
+			"response":       response(namespace, audience, model, keyRefs),
+		}), nil
 }
 
 func authentication(audience string, providers []hyperfleetv1alpha1.IdentityProvider, model tenant.Model) (map[string]any, error) {
@@ -116,13 +124,14 @@ func authentication(audience string, providers []hyperfleetv1alpha1.IdentityProv
 		},
 	}
 
-	issuers := map[string]string{}
+	issuers := map[string]struct{}{}
 	for _, p := range providers {
-		issuer := lowercaseHost(p.Issuer)
-		if first, dup := issuers[issuer]; dup {
-			return nil, fmt.Errorf("identity providers %q and %q have the same issuer once the host is lowercased", first, p.Issuer)
+		// Authorino compares the issuer with the token's iss claim as is.
+		issuer := p.Issuer
+		if _, dup := issuers[issuer]; dup {
+			return nil, fmt.Errorf("identity providers have the same issuer %q", issuer)
 		}
-		issuers[issuer] = p.Issuer
+		issuers[issuer] = struct{}{}
 
 		// A misspelled key must not silently fall back to the preset: for a
 		// provider whose administrators control the claim, that would defeat the
@@ -141,7 +150,7 @@ func authentication(audience string, providers []hyperfleetv1alpha1.IdentityProv
 		// would let an identity provider admin mint an arbitrary tenant.
 		overrides := map[string]any{
 			"hf_system":   map[string]any{"value": "false"},
-			"hf_identity": expression(fmt.Sprintf("auth.identity[%q]", identityClaim)),
+			"hf_identity": authorino.Expression(fmt.Sprintf("auth.identity[%q]", identityClaim)),
 		}
 		for _, d := range model {
 			// An unlisted dimension has no override on purpose: it falls back to
@@ -150,15 +159,15 @@ func authentication(audience string, providers []hyperfleetv1alpha1.IdentityProv
 			src := p.TenantDimensions[d.Key]
 			switch {
 			case src.Value != "":
-				overrides[d.Claim] = literal(src.Value)
+				overrides[d.Claim] = authorino.Literal(src.Value)
 			// A claim with the dimension's own name already reaches the
 			// wristband from the token; only a renamed one needs mapping.
 			case src.Claim != "" && src.Claim != d.Claim:
-				overrides[d.Claim] = expression(guardedClaim(src.Claim))
+				overrides[d.Claim] = authorino.Expression(authorino.GuardedClaim(src.Claim))
 			}
 		}
 
-		blocks[providerKey(issuer, blocks)] = map[string]any{
+		blocks[authorino.ProviderKey(issuer, blocks)] = map[string]any{
 			"when": []any{map[string]any{
 				"predicate": "request.headers['authorization'].startsWith('Bearer ')",
 			}},
@@ -178,15 +187,11 @@ func authentication(audience string, providers []hyperfleetv1alpha1.IdentityProv
 }
 
 func authorization(namespace string, model tenant.Model, machineSAs []string) map[string]any {
-	humanOnly := when(selHFSystem, "neq", systemTrue)
+	humanOnly := authorino.When(selHFSystem, "neq", systemTrue)
 
 	// Audience alone is not a credential: machine callers must be one of the
 	// listed ServiceAccounts in this namespace.
-	quoted := make([]string, len(machineSAs))
-	for i, sa := range machineSAs {
-		quoted[i] = regexp.QuoteMeta(sa)
-	}
-	subjectPattern := fmt.Sprintf("^system:serviceaccount:%s:(%s)$", regexp.QuoteMeta(namespace), strings.Join(quoted, "|"))
+	subjectPattern := authorino.ServiceAccountSubjectPattern(namespace, machineSAs)
 
 	rules := map[string]any{
 		// hf_identity is an override, so the type check sees the value the
@@ -194,21 +199,21 @@ func authorization(namespace string, model tenant.Model, machineSAs []string) ma
 		"require-identity": map[string]any{
 			"when": []any{humanOnly},
 			"patternMatching": map[string]any{"patterns": []any{
-				when(selHFIdentity, "neq", ""),
+				authorino.When(selHFIdentity, "neq", ""),
 				map[string]any{"predicate": `type(auth.identity["hf_identity"]) == string`},
 			}},
 		},
-		"restrict-system-subjects": rule(when(selHFSystem, "eq", systemTrue), "auth.identity.user.username", "matches", subjectPattern),
+		"restrict-system-subjects": authorino.Rule(authorino.When(selHFSystem, "eq", systemTrue), "auth.identity.user.username", "matches", subjectPattern),
 	}
 	for _, d := range model {
 		name := strings.ReplaceAll(d.Key, "_", "-")
 		if d.Required {
-			rules["require-"+name] = rule(humanOnly, "auth.identity."+d.Claim, "neq", "")
+			rules["require-"+name] = authorino.Rule(humanOnly, "auth.identity."+d.Claim, "neq", "")
 		}
 		// A dimension claim is one string. The API rejects any other type, and an
 		// array (a groups claim mapped onto a dimension, say) has no safe single
 		// value to pick, so such a token is denied here.
-		rules["require-string-"+name] = predicateRule(humanOnly,
+		rules["require-string-"+name] = authorino.PredicateRule(humanOnly,
 			fmt.Sprintf("!(%[1]q in auth.identity) || type(auth.identity[%[1]q]) == string", d.Claim))
 	}
 	return rules
@@ -222,15 +227,15 @@ func dimensionKeys(model tenant.Model) string {
 	return strings.Join(keys, ", ")
 }
 
-func response(namespace, audience string, model tenant.Model) map[string]any {
+func response(namespace, audience string, model tenant.Model, signingKeyRefs []any) map[string]any {
 	customClaims := map[string]any{
-		"aud":           literal(audience),
-		"sub":           expression(fmt.Sprintf("%s == '%s' ? auth.identity.user.username : %s", selHFSystem, systemTrue, selHFIdentity)),
-		claimHFIdentity: selector(selHFIdentity),
-		claimHFSystem:   selector(selHFSystem),
+		"aud":           authorino.Literal(audience),
+		"sub":           authorino.Expression(fmt.Sprintf("%s == '%s' ? auth.identity.user.username : %s", selHFSystem, systemTrue, selHFIdentity)),
+		claimHFIdentity: authorino.Selector(selHFIdentity),
+		claimHFSystem:   authorino.Selector(selHFSystem),
 	}
 	for _, d := range model {
-		customClaims[d.Claim] = expression(guardedClaim(d.Claim))
+		customClaims[d.Claim] = authorino.Expression(authorino.GuardedClaim(d.Claim))
 	}
 
 	// No response headers: in EDGE+API the API ignores tenant and system
@@ -238,86 +243,8 @@ func response(namespace, audience string, model tenant.Model) map[string]any {
 	return map[string]any{
 		"success": map[string]any{
 			"dynamicMetadata": map[string]any{
-				"wristband": map[string]any{
-					"wristband": map[string]any{
-						"issuer":        WristbandIssuer(namespace),
-						"tokenDuration": int64(300),
-						"signingKeyRefs": []any{map[string]any{
-							"name": WristbandSigningKeySecretName,
-							// The signing Secret must hold an RSA key for RS256.
-							"algorithm": "RS256",
-						}},
-						"customClaims": customClaims,
-					},
-				},
+				"wristband": authorino.Wristband(WristbandIssuer(namespace), signingKeyRefs, customClaims),
 			},
 		},
-	}
-}
-
-var nonAlnum = regexp.MustCompile(`[^a-z0-9]+`)
-
-// lowercaseHost lowercases the scheme and host, which URLs treat as
-// case-insensitive, and leaves the case-sensitive rest untouched. The issuer is
-// compared with the token's iss claim as-is, so the host is lowercased once here
-// for every use.
-func lowercaseHost(issuer string) string {
-	scheme, rest, ok := strings.Cut(issuer, "://")
-	if !ok {
-		return issuer
-	}
-	host, path := rest, ""
-	if i := strings.Index(rest, "/"); i >= 0 {
-		host, path = rest[:i], rest[i:]
-	}
-	return strings.ToLower(scheme) + "://" + strings.ToLower(host) + path
-}
-
-func providerKey(issuer string, blocks map[string]any) string {
-	raw := strings.ToLower(issuer)
-	if u, err := url.Parse(issuer); err == nil {
-		raw = strings.ToLower(u.Host + u.Path)
-	}
-	key := strings.Trim(nonAlnum.ReplaceAllString(raw, "-"), "-")
-	if _, taken := blocks[key]; taken {
-		sum := sha256.Sum256([]byte(issuer))
-		base := key + "-" + hex.EncodeToString(sum[:])[:8]
-		// The suffixed key can itself belong to an issuer that sanitizes to it.
-		key = base
-		for n := 2; ; n++ {
-			if _, taken := blocks[key]; !taken {
-				return key
-			}
-			key = fmt.Sprintf("%s-%d", base, n)
-		}
-	}
-	return key
-}
-
-// guardedClaim yields "" for an absent claim; reading it unguarded renders a
-// nil value that poisons the API's tenant containment matching.
-func guardedClaim(claim string) string {
-	return fmt.Sprintf("%[1]q in auth.identity ? auth.identity[%[1]q] : ''", claim)
-}
-
-func when(sel, operator, value string) map[string]any {
-	return map[string]any{"selector": sel, "operator": operator, "value": value}
-}
-
-func literal(v string) map[string]any    { return map[string]any{"value": v} }
-func expression(e string) map[string]any { return map[string]any{"expression": e} }
-func selector(s string) map[string]any   { return map[string]any{"selector": s} }
-
-func predicateRule(guard map[string]any, predicate string) map[string]any {
-	return map[string]any{
-		"when":            []any{guard},
-		"patternMatching": map[string]any{"patterns": []any{map[string]any{"predicate": predicate}}},
-	}
-}
-
-func rule(guard map[string]any, sel, operator, value string) map[string]any {
-	return map[string]any{
-		"when":            []any{guard},
-		"patternMatching": map[string]any{"patterns": []any{when(sel, operator, value)}},
 	}
 }
