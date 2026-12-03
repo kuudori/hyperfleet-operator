@@ -42,6 +42,54 @@ most 253 characters. Account-name validation follows Kubernetes
 `ValidateServiceAccountName`: the 253-character limit applies to the complete
 name, without a separate 63-character cap on dot-separated segments.
 
+## Cross-record uniqueness
+
+No two registrations may share an exact `spec.issuerURL` or an exact
+`spec.partition`. Values are compared as strings: two issuer URLs that differ
+only by a trailing slash are different values. The rule applies on create and
+on update, and independently for each field, so two records with different
+issuers still cannot claim the same partition. A rejected write returns an
+`Invalid` error (HTTP 422) with one of these messages, naming the registration
+that already holds the value:
+
+```text
+issuerURL <issuerURL> is already bound by registration <name>
+partition <partition> is already bound by registration <name>
+```
+
+The operator enforces the rule with a `ValidatingAdmissionPolicy` and a
+`ValidatingAdmissionPolicyBinding`, both named
+`hyperfleet-operator-managementclusterregistration-uniqueness`. The operator
+applies them once the manager is running. It recreates either object if it is
+deleted and restores the fields it sets. It does not remove fields that others
+add, such as another `matchConditions` entry on the policy or `matchResources`
+on the binding. Do not add such fields: they can stop the policy from
+enforcing. Both objects are owned by the registration CRD, so Kubernetes
+garbage collection removes them when the CRD is deleted. The policy matches
+only `managementclusterregistrations` and has `failurePolicy: Fail`: while the
+policy and binding exist, a registration write that the API server cannot
+evaluate is rejected. The policy needs Kubernetes 1.30 or later, whatever the
+install method, because older clusters do not serve the
+`admissionregistration.k8s.io/v1` policy API the operator writes and watches.
+The OLM bundle sets `minKubeVersion` to 1.30.0.
+
+Limits of the check:
+
+- Records that were written before the policy existed are not re-checked. While
+  two records share an issuer or a partition, every update to either of them is
+  rejected, including a label change, until the update leaves that record with
+  no value that another record also holds. Deleting a record is allowed. Once a
+  record is being deleted, an update that leaves its `spec` unchanged is not
+  checked, so finalizers can still be removed; an update that changes its
+  `spec` is checked as usual.
+- The API server compares a write with its cached copy of the existing
+  records, and that cache can lag behind the latest writes. Two writes sent at
+  the same moment, or a write sent right after another, can therefore both be
+  accepted. After creating several registrations in quick succession, list
+  them and check for shared values.
+- The check compares issuer URLs and partitions only. It does not detect
+  issuers whose signing keys overlap.
+
 ## Example
 
 ```yaml
@@ -67,7 +115,11 @@ The dedicated
 permits `create`, `get`, `list`, `watch`, `update`, `patch` and `delete` only on
 registration records. It grants no access to Secrets, AuthConfigs, role
 bindings or other HyperFleet resources. The operator's manager service account
-does not need registration write access for this API-only implementation.
+has read-only access (`get`, `list`) to registrations, which the API server
+requires before it accepts the uniqueness policy and its binding. It has no
+registration write access. It can create any `ValidatingAdmissionPolicy` or
+binding, because Kubernetes cannot limit `create` to one name; it can read and
+change only the uniqueness policy and binding.
 
 The role has no automatic binding or aggregation labels. A cluster administrator
 can explicitly delegate it to trusted Hub administrators with a
@@ -155,12 +207,14 @@ without those grants cannot self-register, and records survive routine uninstall
 
 ## Implementation boundary
 
-This change provides the API, declarative admission validation and administrative
-RBAC for [HYPERFLEET-1830](https://redhat.atlassian.net/browse/HYPERFLEET-1830).
+The API, declarative admission validation and administrative RBAC come from
+[HYPERFLEET-1830](https://redhat.atlassian.net/browse/HYPERFLEET-1830).
 Creating a record does not yet enable Desire Store access, and deleting one
 does not yet revoke an AuthConfig: rendering, replacement and removal of those
 policies belong to
 [HYPERFLEET-1831](https://redhat.atlassian.net/browse/HYPERFLEET-1831).
-Cross-record issuer/partition uniqueness and overlapping signing-key rejection belong to
-[HYPERFLEET-1832](https://redhat.atlassian.net/browse/HYPERFLEET-1832), not this
-CRD's single-object validation. No binding-readiness status is invented here.
+Duplicate issuers and duplicate partitions are rejected at admission, as
+described in [Cross-record uniqueness](#cross-record-uniqueness).
+Rejecting issuers whose signing keys overlap is not implemented: it needs the
+issuer's keys to be fetched, which an admission policy cannot do. No
+binding-readiness status is invented here.

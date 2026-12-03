@@ -17,6 +17,7 @@ limitations under the License.
 package e2e
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 
@@ -122,4 +123,84 @@ func checkRegistrationAdministration() {
 	Expect(strings.TrimSpace(output)).To(Equal("mc-02"))
 	_, err = utils.Run(exec.Command("kubectl", "delete", resource, "mc-01", asFlag, adminUser))
 	Expect(err).NotTo(HaveOccurred())
+}
+
+const (
+	registrationResource   = "managementclusterregistrations.hyperfleet.redhat.com"
+	registrationSample     = "config/samples/hyperfleet_v1alpha1_managementclusterregistration.yaml"
+	registrationSampleName = "mc-01"
+	registrationManifest   = `apiVersion: hyperfleet.redhat.com/v1alpha1
+kind: ManagementClusterRegistration
+metadata:
+  name: %s
+spec:
+  issuerURL: %s
+  subject: system:serviceaccount:hyperfleet:applier
+  audience: hyperfleet-desire-store
+  partition: %s
+`
+)
+
+func createRegistration(name, issuerURL, partition string) (string, error) {
+	cmd := exec.Command("kubectl", "create", "-f", "-")
+	cmd.Stdin = strings.NewReader(fmt.Sprintf(registrationManifest, name, issuerURL, partition))
+	return utils.Run(cmd)
+}
+
+func deleteRegistration(name string) {
+	GinkgoHelper()
+	_, err := utils.Run(exec.Command("kubectl", "delete", registrationResource, name, "--ignore-not-found=true"))
+	Expect(err).NotTo(HaveOccurred())
+}
+
+// checkRegistrationUniqueness exercises the admission policy the operator
+// creates: a registration may not reuse another registration's issuer or
+// partition.
+func checkRegistrationUniqueness() {
+	const (
+		sampleIssuer    = "https://issuer.mc-01.example.com"
+		partitionTaken  = "partition mc-01 is already bound by registration mc-01"
+		issuerTaken     = "issuerURL https://issuer.mc-01.example.com is already bound by registration mc-01"
+		otherIssuerHost = "https://issuer.%s.example.com"
+	)
+
+	_, err := utils.Run(exec.Command("kubectl", "create", "-f", registrationSample))
+	Expect(err).NotTo(HaveOccurred())
+	// Registered before any create, so a record that admission wrongly accepts
+	// is still removed.
+	for _, name := range []string{registrationSampleName, "mc-probe", "mc-dup", "mc-other"} {
+		DeferCleanup(deleteRegistration, name)
+	}
+
+	By("waiting for the operator-created policy to reject a duplicate partition")
+	Eventually(func() error {
+		output, err := createRegistration("mc-probe", fmt.Sprintf(otherIssuerHost, "mc-probe"), registrationSampleName)
+		if err == nil {
+			// Not deleteRegistration: an assertion here would fail the spec
+			// instead of retrying, and DeferCleanup removes mc-probe anyway.
+			_, _ = utils.Run(exec.Command("kubectl", "delete", registrationResource, "mc-probe", "--ignore-not-found=true"))
+			return fmt.Errorf("the policy does not reject a duplicate partition yet")
+		}
+		if !strings.Contains(output, partitionTaken) {
+			return err
+		}
+		return nil
+	}).Should(Succeed())
+
+	By("rejecting a different issuer that claims a bound partition")
+	output, err := createRegistration("mc-dup", fmt.Sprintf(otherIssuerHost, "mc-dup"), registrationSampleName)
+	Expect(err).To(HaveOccurred())
+	Expect(output).To(ContainSubstring(partitionTaken))
+
+	By("rejecting a different partition that claims a bound issuer")
+	output, err = createRegistration("mc-other", sampleIssuer, "mc-other")
+	Expect(err).To(HaveOccurred())
+	Expect(output).To(ContainSubstring(issuerTaken))
+
+	By("accepting the partition again after its registration is deleted")
+	deleteRegistration(registrationSampleName)
+	Eventually(func() error {
+		_, err := createRegistration("mc-dup", fmt.Sprintf(otherIssuerHost, "mc-dup"), registrationSampleName)
+		return err
+	}).Should(Succeed())
 }

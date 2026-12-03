@@ -66,6 +66,10 @@ func wristbandResponse(namespace string, claims map[string]any, signingKeyRefs [
 // BindingAuthConfig renders the per-registration binding AuthConfig.
 // The wristband is signed with the first of signingKeys and every
 // key is published; the caller owns provisioning and rotating the Secrets.
+//
+// TODO(HYPERFLEET-1967): the reconcile loop that renders one AuthConfig per
+// registration must pass the registrations through UniqueRegistrations first,
+// render only the unique ones and report the duplicates.
 func BindingAuthConfig(
 	reg hyperfleetv1alpha1.ManagementClusterRegistration,
 	namespace, baseHost string,

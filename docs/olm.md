@@ -62,7 +62,7 @@ Why the gate: the team rule is that a component nudges the bundle only if the op
 - docker version 18.06+
 - operator-sdk v1.42.3+
 - kubectl version v1.11.3+.
-- Access to a Kubernetes v1.27.0+ cluster.
+- Access to a Kubernetes v1.30.0+ cluster.
 
 ### Prerequisite steps
 

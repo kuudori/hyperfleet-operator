@@ -31,6 +31,10 @@ guidance. `CLAUDE.md` only imports it for Claude Code compatibility.
 
 - Keep one bundle controller in `internal/controller`. Add operands through
   `internal/component/<name>` and `internal/bundle`, not independent controllers.
+  The one exception is `internal/registrationpolicy`, which keeps the
+  registration uniqueness admission policy applied; that policy is cluster
+  admission configuration, not an operand. It applies through `apply.Object`
+  and sets its owner, the registration CRD, itself.
 - Component `Render` and `Conditions` methods must remain cluster-I/O-free.
   Render typed objects with complete TypeMeta and deterministic output;
   derive health from the supplied applied objects. Cluster reads, discovery,

@@ -719,6 +719,8 @@ var _ = Describe("hyperfleet-operator", Ordered, func() {
 	When("administering registrations", func() {
 		It("restricts management-cluster registration to explicitly delegated Hub administrators",
 			checkRegistrationAdministration)
+		It("rejects registrations that reuse another registration's issuer or partition",
+			checkRegistrationUniqueness)
 	})
 
 	// +kubebuilder:scaffold:e2e-webhooks-checks
