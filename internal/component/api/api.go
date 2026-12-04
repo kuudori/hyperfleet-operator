@@ -204,12 +204,16 @@ func APIBaseURL(cr *hyperfleetv1alpha1.HyperFleetConfig, namespace string) strin
 // replica-count/generation lag rather than trusting the Deployment's own
 // "Progressing" condition Reason verbatim, since that built-in condition stays
 // True/NewReplicaSetAvailable even at steady state, which is not what
-// HyperFleetConfig's Progressing means.
+// HyperFleetConfig's Progressing means. The one exception is the
+// ProgressDeadlineExceeded reason, which has no replica-count equivalent: it
+// is trusted for the current generation and reported as Progressing=False and
+// Degraded=True.
 func (c *Component) Conditions(_ context.Context, _ *hyperfleetv1alpha1.HyperFleetConfig, applied []client.Object) ([]metav1.Condition, error) {
 	dep := findDeployment(applied)
 	return []metav1.Condition{
 		availableCondition(dep),
 		progressingCondition(dep),
+		component.DegradedCondition(dep, "API"),
 	}, nil
 }
 
@@ -280,7 +284,8 @@ func availableCondition(dep *appsv1.Deployment) metav1.Condition {
 // progressingCondition derives Progressing from the same signals Kubernetes
 // uses for a complete Deployment rollout: the controller has observed the
 // latest generation, all desired replicas are updated, no old replicas remain,
-// and every updated replica is available.
+// and every updated replica is available. When the Deployment has exceeded its
+// progress deadline, Progressing is False — progress has stopped.
 func progressingCondition(dep *appsv1.Deployment) metav1.Condition {
 	if dep == nil {
 		return metav1.Condition{
@@ -288,6 +293,15 @@ func progressingCondition(dep *appsv1.Deployment) metav1.Condition {
 			Status:  metav1.ConditionTrue,
 			Reason:  hyperfleetv1alpha1.ReasonRolloutInProgress,
 			Message: "the API Deployment does not exist yet",
+		}
+	}
+
+	if component.IsProgressDeadlineExceeded(dep) {
+		return metav1.Condition{
+			Type:    hyperfleetv1alpha1.ConditionProgressing,
+			Status:  metav1.ConditionFalse,
+			Reason:  hyperfleetv1alpha1.ReasonProgressDeadlineExceeded,
+			Message: component.ProgressDeadlineExceededMessage("API"),
 		}
 	}
 
