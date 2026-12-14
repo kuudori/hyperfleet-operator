@@ -26,11 +26,12 @@ import (
 // (HYPERFLEET-1408). The rendered document is a strict subset of the API's
 // configuration surface (github.com/openshift-hyperfleet/hyperfleet-api,
 // pkg/config): only the keys the operator owns are emitted; everything else
-// falls back to the API's own defaults. In particular the database block is
-// deliberately absent — database credentials are delivered via a read-only
-// Secret mount and HYPERFLEET_DATABASE_*_FILE env vars pointing at it (see the
-// env var const block below), never written into config.yaml and never
-// inlined as literal values anywhere in the pod spec.
+// falls back to the API's own defaults. In particular database credentials are
+// delivered via a read-only Secret mount and HYPERFLEET_DATABASE_*_FILE env
+// vars pointing at it (see the env var const block below), never written into
+// config.yaml and never inlined as literal values anywhere in the pod spec.
+// The one non-credential database key rendered today is the temporary
+// database.ssl block (see databaseConfig below).
 //
 // Determinism: sigs.k8s.io/yaml marshals via encoding/json and then sorts map
 // keys, so a given input always produces byte-identical output. That stability
@@ -181,7 +182,37 @@ type apiConfig struct {
 	Server   serverConfig       `json:"server"`
 	Health   endpointConfig     `json:"health"`
 	Metrics  endpointConfig     `json:"metrics"`
+	Database databaseConfig     `json:"database"`
 	Entities []EntityDescriptor `json:"entities,omitempty"`
+}
+
+// databaseConfig is the operator-owned subset of the API's DatabaseConfig.
+// Credentials (host, port, name, username, password) are deliberately absent:
+// they arrive via the HYPERFLEET_DATABASE_*_FILE env vars, never config.yaml.
+// Only the non-credential ssl block is rendered — see sslConfig.
+type databaseConfig struct {
+	SSL sslConfig `json:"ssl"`
+}
+
+// sslConfig is a temporary bridge for HYPERFLEET-1902 (ADR-0033's PostgreSQL
+// transport floor, hyperfleet-api #453): that change made database.ssl.mode
+// required with no default, so the operator can no longer rely on the API's
+// implicit sslmode=disable. Until HYPERFLEET-1710 lands — rendering
+// sslmode=verify-full with a CA bundle mounted from the connection Secret's
+// ca.crt key — the operator takes the dev opt-down departure: sslmode=disable
+// with dev_opt_down=true, which the API's validation accepts as an explicitly
+// acknowledged departure from the floor.
+//
+// This is plaintext PostgreSQL between the API and the database. It must be
+// replaced by HYPERFLEET-1710's verify-full wiring before this can be
+// considered production-ready.
+//
+// Compatibility: the dev_opt_down key exists only in hyperfleet-api images
+// from #453 onward; older images fail UnmarshalExact on the unknown key. This
+// block and the API image bump must ship together.
+type sslConfig struct {
+	Mode       string `json:"mode"`
+	DevOptDown bool   `json:"dev_opt_down"`
 }
 
 type serverConfig struct {
@@ -230,6 +261,7 @@ func renderConfig(in configInput) (string, error) {
 		},
 		Health:   endpointConfig{Host: bindAllHost, Port: portHealth},
 		Metrics:  endpointConfig{Host: bindAllHost, Port: portMetrics},
+		Database: databaseConfig{SSL: sslConfig{Mode: "disable", DevOptDown: true}},
 		Entities: in.Entities,
 	}
 
