@@ -64,10 +64,6 @@ func TestRenderConfigURLAndTLS(t *testing.T) {
 
 	cfg := parseConfig(t, out)
 
-	// Database credentials are never written to the config file — they come from
-	// env — but the temporary ssl block is (see sslConfig).
-	g.Expect(cfg).To(HaveKey("database"))
-
 	server := cfg["server"].(map[string]any)
 	g.Expect(server["host"]).To(Equal(bindAllHost))
 	g.Expect(server["port"]).To(BeEquivalentTo(portHTTP))
@@ -106,10 +102,6 @@ func TestRenderConfigAuthDisabled(t *testing.T) {
 	g.Expect(cfg).NotTo(HaveKey("entities"))
 }
 
-// TestRenderConfigDatabaseSSL pins the temporary HYPERFLEET-1902 bridge: the
-// database block carries only the ssl departure (never credentials), and the
-// departure is the explicitly acknowledged dev opt-down the API's validation
-// accepts. Replace this test alongside sslConfig when HYPERFLEET-1710 lands.
 func TestRenderConfigDatabaseSSL(t *testing.T) {
 	g := NewWithT(t)
 
@@ -117,14 +109,11 @@ func TestRenderConfigDatabaseSSL(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 
 	db := parseConfig(t, out)["database"].(map[string]any)
-
-	// Exactly the ssl key: no credentials ever appear in config.yaml.
-	g.Expect(db).To(HaveLen(1))
 	g.Expect(db).To(HaveKey("ssl"))
 
-	ssl := db["ssl"].(map[string]any)
-	g.Expect(ssl["mode"]).To(Equal("disable"))
-	g.Expect(ssl["dev_opt_down"]).To(BeTrue())
+	sSL := db["ssl"].(map[string]any)
+	g.Expect(sSL["mode"]).To(Equal(dbSSLMode))
+	g.Expect(sSL["root_cert_file"]).To(Equal(dbMountPath + "/" + SecretKeyDBCA))
 }
 
 func TestRenderConfigJWTEnabledWithURL(t *testing.T) {

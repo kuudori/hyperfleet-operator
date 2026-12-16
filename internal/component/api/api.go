@@ -38,7 +38,7 @@ const RelatedImageEnv = "RELATED_IMAGE_HYPERFLEET_API"
 const DefaultImage = "quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-api:0.4.0"
 
 // JWTOptions is internal JWT wiring. The API cannot start with JWT enabled and no issuer or JWKS, so JWT stays nil until the bundle supplies them.
-// Temporary until HYPERFLEET-1534 decides how the bundle provides these.
+// Temporary until HYPERFLEET-1967 decides how the bundle provides these.
 type JWTOptions struct {
 	IssuerURL      string
 	Audience       string
@@ -118,15 +118,9 @@ func (c *Component) ReferencedSecrets(cr *hyperfleetv1alpha1.HyperFleetConfig) [
 	return refs
 }
 
-// Render returns the full desired-state operand set for the API, in a
-// dependency-friendly order (identity and RBAC before the workload that uses
-// them). It is a pure function of its inputs: no cluster reads or writes.
-//
-// The config.yaml content, database env, and conditional TLS mounts are
-// derived from the CR spec here (HYPERFLEET-1408). The content-hash rollout
-// annotation is NOT set here — it depends on referenced Secret *data*, which
-// only the controller can read; the controller stamps it after Render. The ctx
-// is part of the contract (later components may need it) but is unused here.
+// Render returns the full desired-state operand set for the API. It is a pure
+// function of its inputs; the controller adds rollout annotations after Render
+// because only it can resolve referenced Secret metadata.
 func (c *Component) Render(_ context.Context, cr *hyperfleetv1alpha1.HyperFleetConfig) ([]client.Object, error) {
 	image := c.Image
 	if image == "" {

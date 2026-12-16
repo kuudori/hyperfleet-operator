@@ -67,6 +67,8 @@ them in the mirror; `oc-mirror` discovers them from the catalog:
 - `hyperfleet-operator`: the operator manager.
 - `hyperfleet-api`: the API operand.
 - `hyperfleet-sentinel`: the Sentinel operand, one Deployment per resource type.
+- `hyperfleet-desire-store`: retained in image wiring; deployment is deferred
+  until HYPERFLEET-1967 and HYPERFLEET-1828.
 
 The bundle pins each image by digest. Take the digests from the selected
 bundle, not from this guide.
@@ -197,13 +199,13 @@ OperatorGroup.
 
 The operator never creates the Secrets that the HyperFleetConfig references.
 The [Component Install Tracker](component-install-tracker.md#required-objects)
-lists each required object with its name, keys and an example. Create them in
-`hyperfleet-system` before the HyperFleetConfig. This guide covers only what
-differs in a disconnected cluster:
+lists each object with its name, keys and an example. Create those needed by
+active components in `hyperfleet-system` before the HyperFleetConfig. This guide
+covers only what differs in a disconnected cluster:
 
-- **Database.** Provide a PostgreSQL database and the Secret named by
-  `spec.api.database.secretRef.name`. Database provisioning is outside this
-  installation procedure.
+- **Database.** Provision the API and Desire Store databases and their Secrets as described in
+  [database provisioning](database-provisioning.md). Desire Store wiring landed in HYPERFLEET-1828;
+  its deployment and JWKS boundary are deferred until HYPERFLEET-1967.
 - **Broker.** The operator uses RabbitMQ unless its Deployment sets
   `BROKER_TYPE=googlepubsub`. RabbitMQ needs a broker reachable from the
   Sentinel pods and the Secret `hyperfleet-broker-credentials`, with key
@@ -219,12 +221,12 @@ differs in a disconnected cluster:
   does not enforce them yet: the API runs without JWT validation, and
   `audience` currently only sets the token projected for the
   operator-managed components that call the API. Enforcement lands with
-  HYPERFLEET-1534.
+  HYPERFLEET-1967.
 
-Create a valid HyperFleetConfig after its referenced Secrets, database and
+Create a valid HyperFleetConfig after its active-component Secrets, database and
 broker are ready. For the `cloud-capi` bundle in `hyperfleet-system`, confirm
-operator, API and all five Sentinel Deployments are created, then wait for
-availability. `oc wait --for=create` requires `oc` 4.18 or newer
+operator, API and all five Sentinel Deployments are created, then
+wait for availability. `oc wait --for=create` requires `oc` 4.18 or newer
 (Kubernetes 1.31+):
 
 ```bash

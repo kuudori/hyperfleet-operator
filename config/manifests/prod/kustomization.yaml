@@ -10,13 +10,18 @@ patches:
     - op: replace
       path: /spec/template/spec/containers/0/env/2
       value:
-        name: RELATED_IMAGE_HYPERFLEET_SENTINEL
-        value: quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-sentinel@sha256:1ff035a707f1d2cbf9dc52f5eb80d547ba11b7d63e4fee54c4db430eabeaf1b2
+        name: RELATED_IMAGE_HYPERFLEET_OPERATOR
+        value: quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-operator@sha256:788cd3e0068ab13fdac9f38c2b7e1f29dafcb98efa85e0e7a75c9a4344ffe8d6
     - op: replace
       path: /spec/template/spec/containers/0/env/3
       value:
-        name: RELATED_IMAGE_HYPERFLEET_OPERATOR
-        value: quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-operator@sha256:788cd3e0068ab13fdac9f38c2b7e1f29dafcb98efa85e0e7a75c9a4344ffe8d6
+        name: RELATED_IMAGE_HYPERFLEET_SENTINEL
+        value: quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-sentinel@sha256:1ff035a707f1d2cbf9dc52f5eb80d547ba11b7d63e4fee54c4db430eabeaf1b2
+    - op: replace
+      path: /spec/template/spec/containers/0/env/4
+      value:
+        name: RELATED_IMAGE_HYPERFLEET_DESIRE_STORE
+        value: quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-desire-store@sha256:13b9a3d8f7e1a2aba5efe551f61b044a7f54ae9bff3562e43fc293b488a107fa
     - op: replace
       path: /spec/template/spec/containers/0/image
       value: quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-operator@sha256:788cd3e0068ab13fdac9f38c2b7e1f29dafcb98efa85e0e7a75c9a4344ffe8d6
