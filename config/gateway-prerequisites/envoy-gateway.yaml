@@ -62324,6 +62324,7 @@ data:
     apiVersion: gateway.envoyproxy.io/v1alpha1
     kind: EnvoyGateway
     extensionApis:
+      enableBackend: true
       enableLua: true
     gateway:
       controllerName: gateway.envoyproxy.io/gatewayclass-controller

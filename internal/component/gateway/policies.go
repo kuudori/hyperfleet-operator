@@ -89,7 +89,7 @@ func RenderAccessPolicies(crName, namespace string) []client.Object {
 				"failOpen": false,
 				"timeout":  "1s",
 				"grpc": map[string]any{
-					"backendRefs": []any{map[string]any{fieldName: authorinoService, fieldPort: authorinoGRPCPort}},
+					"backendRefs": []any{backendRef(authorizationBackend)},
 				},
 			},
 		}),

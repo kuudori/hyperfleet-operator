@@ -46,7 +46,7 @@ rules:
   resourceNames:
   - authconfigs.authorino.kuadrant.io
   - authorinos.operator.authorino.kuadrant.io
-  - backendtlspolicies.gateway.networking.k8s.io
+  - backends.gateway.envoyproxy.io
   - certificates.cert-manager.io
   - clienttrafficpolicies.gateway.envoyproxy.io
   - envoyextensionpolicies.gateway.envoyproxy.io
@@ -213,6 +213,7 @@ rules:
 - apiGroups:
   - gateway.envoyproxy.io
   resources:
+  - backends
   - clienttrafficpolicies
   - envoyextensionpolicies
   - envoyproxies
@@ -227,7 +228,6 @@ rules:
 - apiGroups:
   - gateway.networking.k8s.io
   resources:
-  - backendtlspolicies
   - gateways
   - httproutes
   verbs:

@@ -182,15 +182,21 @@ var _ = Describe("gateway-capable first install", Label("gateway-kind"), func() 
 		}
 
 		By("repairing drift in the owned route without replacing it")
-		const backendPort = "jsonpath={.spec.rules[0].backendRefs[0].port}"
-		originalPort := must("get", route, "-o", backendPort)
-		Expect(originalPort).NotTo(BeEmpty())
+		const backendName = "jsonpath={.spec.rules[0].backendRefs[0].name}"
+		originalName := must("get", route, "-o", backendName)
+		Expect(originalName).NotTo(BeEmpty())
 		originalRoute, err := uid(route)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(originalRoute).NotTo(BeEmpty())
-		must("patch", route, "--type=json", "-p", `[{"op":"replace","path":"/spec/rules/0/backendRefs/0/port","value":1}]`)
-		Eventually(ctx, kubectl).WithArguments("get", route, "-o", backendPort).
-			WithTimeout(2 * time.Minute).Should(Equal(originalPort))
+		must("patch", route, "--type=json", "-p",
+			`[{"op":"replace","path":"/spec/rules/0/backendRefs/0/name","value":"drifted"}]`)
+		Eventually(ctx, kubectl).WithArguments("get", route, "-o", backendName).
+			WithTimeout(2 * time.Minute).Should(Equal(originalName))
+		Expect(uid(route)).To(Equal(originalRoute))
+
+		By("restarting the API without withdrawing the route")
+		must("rollout", "restart", "deployment/hyperfleet-api")
+		must("rollout", "status", "deployment/hyperfleet-api", "--timeout=3m")
 		Expect(uid(route)).To(Equal(originalRoute))
 
 		By("deleting an owned route and waiting for its replacement")

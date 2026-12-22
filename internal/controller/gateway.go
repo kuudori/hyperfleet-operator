@@ -176,7 +176,7 @@ func (r *HyperFleetConfigReconciler) reconcileEnabledGateway(ctx context.Context
 	}
 	// Configure backend trust before an access policy can select Authorino,
 	// and configure all access policies before publishing the API route.
-	for _, group := range [][]client.Object{{o.Authorino, o.AuthConfig, o.AuthorizationTLS, o.BackendTLS}, o.AccessPolicies, o.Proxy} {
+	for _, group := range [][]client.Object{{o.Authorino, o.AuthConfig, o.AuthorizationBackend, o.APIBackend}, o.AccessPolicies, o.Proxy} {
 		for _, obj := range group {
 			if err := r.applyGatewayObject(ctx, cr, obj); err != nil {
 				return gatewayState{}, err
@@ -196,11 +196,11 @@ func (r *HyperFleetConfigReconciler) reconcileEnabledGateway(ctx context.Context
 	if err := r.applyGatewayObject(ctx, cr, o.Route); err != nil {
 		return gatewayState{}, err
 	}
-	// Envoy Gateway reports backend policy status only after translating a
-	// route using the target Service. Prior to attachment, verify the actual
-	// serving certificate and CA locally, and require the API to be HTTPS-only.
+	// Envoy Gateway reports Backend status only after a route references it.
+	// Prior to attachment, verify the actual serving certificate and CA
+	// locally, and require the API to be HTTPS-only.
 	if !attachedTo(o.Proxy[1], "https", o.Route, "parents", "parentRef", "Accepted", "ResolvedRefs") ||
-		!attachedTo(o.Proxy[1], "https", o.BackendTLS, "ancestors", "ancestorRef", "Accepted", "ResolvedRefs") {
+		!currentCondition(o.APIBackend.(*unstructured.Unstructured), "Accepted") {
 		return gatewayAPIPending("Waiting for the HTTPS API route"), nil
 	}
 	return gatewayState{readyForAPITLS: true, ready: true}, nil
@@ -218,7 +218,7 @@ func gatewayAuthorizationState(o gateway.Operands) gatewayState {
 			return gatewayPending(fmt.Sprintf("Waiting for %s attachment", p.GetObjectKind().GroupVersionKind().Kind))
 		}
 	}
-	if !attachedTo(o.AccessPolicies[1], "", o.AuthorizationTLS, "ancestors", "ancestorRef", "Accepted", "ResolvedRefs") {
+	if !currentCondition(o.AuthorizationBackend.(*unstructured.Unstructured), "Accepted") {
 		return gatewayPending("Waiting for verified TLS to Authorino")
 	}
 	return gatewayState{}
@@ -244,7 +244,7 @@ func (r *HyperFleetConfigReconciler) pruneGatewayRouting(ctx context.Context, cr
 	}
 	for _, group := range [][]client.Object{
 		{o.AuthConfig}, {o.Authorino},
-		append(append([]client.Object{o.AuthorizationTLS, o.BackendTLS}, o.AccessPolicies...), o.Proxy...),
+		append(append([]client.Object{o.AuthorizationBackend, o.APIBackend}, o.AccessPolicies...), o.Proxy...),
 	} {
 		pending, errs := r.deleteGatewayGroup(ctx, cr, group)
 		if pending || errs != nil {

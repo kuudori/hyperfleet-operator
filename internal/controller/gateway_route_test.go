@@ -48,10 +48,7 @@ import (
 // Secrets that Envoy Gateway, Authorino, cert-manager and the Deployment
 // controller would write.
 var _ = Describe("Published gateway route", Ordered, func() {
-	const (
-		ns           = "hyperfleet-system"
-		httpsSection = `,"sectionName":"https"`
-	)
+	const ns = "hyperfleet-system"
 	var (
 		ctx        = context.Background()
 		cr         *hyperfleetv1alpha1.HyperFleetConfig
@@ -83,12 +80,17 @@ var _ = Describe("Published gateway route", Ordered, func() {
 		obj.Object[statusField] = value
 		Expect(k8sClient.Status().Update(ctx, obj)).To(Succeed())
 	}
-	attach := func(policy, target client.Object, section, field, refField string) {
+	attach := func(policy, target client.Object, field, refField string) {
 		GinkgoHelper()
 		u, gvk := live(policy), target.GetObjectKind().GroupVersionKind()
-		setStatus(u, fmt.Sprintf(`{%q:[{"controllerName":%q,%q:{"group":%q,"kind":%q,"namespace":%q,"name":%q%s},"conditions":[%s,%s]}]}`,
-			field, gateway.ControllerName, refField, gvk.Group, gvk.Kind, ns, target.GetName(), section,
+		setStatus(u, fmt.Sprintf(`{%q:[{"controllerName":%q,%q:{"group":%q,"kind":%q,"namespace":%q,"name":%q,"sectionName":"https"},"conditions":[%s,%s]}]}`,
+			field, gateway.ControllerName, refField, gvk.Group, gvk.Kind, ns, target.GetName(),
 			condition(u, "Accepted"), condition(u, "ResolvedRefs")))
+	}
+	accept := func(obj client.Object) {
+		GinkgoHelper()
+		u := live(obj)
+		setStatus(u, `{"conditions":[`+condition(u, "Accepted")+`]}`)
 	}
 	// setAvailable reports a finished rollout, or one that still runs an old replica.
 	setAvailable := func(namespace, name string, rolledOut bool) {
@@ -194,9 +196,9 @@ var _ = Describe("Published gateway route", Ordered, func() {
 		proxy := live(operands.Proxy[1])
 		setStatus(proxy, `{"conditions":[`+condition(proxy, "Programmed")+`]}`)
 		for _, policy := range operands.AccessPolicies {
-			attach(policy, operands.Proxy[1], httpsSection, "ancestors", "ancestorRef")
+			attach(policy, operands.Proxy[1], "ancestors", "ancestorRef")
 		}
-		attach(operands.AuthorizationTLS, operands.AccessPolicies[1], "", "ancestors", "ancestorRef")
+		accept(operands.AuthorizationBackend)
 
 		By("rolling out the API on HTTPS and publishing the route")
 		reconcile()
@@ -204,8 +206,8 @@ var _ = Describe("Published gateway route", Ordered, func() {
 		setAvailable(ns, apicomponent.ResourceName, true)
 		reconcile()
 		Expect(routeUID()).NotTo(BeEmpty())
-		attach(operands.Route, operands.Proxy[1], httpsSection, "parents", "parentRef")
-		attach(operands.BackendTLS, operands.Proxy[1], httpsSection, "ancestors", "ancestorRef")
+		attach(operands.Route, operands.Proxy[1], "parents", "parentRef")
+		accept(operands.APIBackend)
 		reconcile()
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(cr), cr)).To(Succeed())
 		Expect(cr.Status.ObservedGeneration).To(Equal(cr.Generation))
@@ -215,7 +217,7 @@ var _ = Describe("Published gateway route", Ordered, func() {
 		deleteSingletonAndWait(ctx)
 		deleteOperands(ctx, ns)
 		groups := append([]client.Object{gatewayCAConfigMap(cr.Name, ns, ""), gatewaySigningSecret(ns), operands.Route,
-			operands.AuthConfig, operands.Authorino, operands.AuthorizationTLS, operands.BackendTLS}, operands.Proxy...)
+			operands.AuthConfig, operands.Authorino, operands.AuthorizationBackend, operands.APIBackend}, operands.Proxy...)
 		groups = append(append(append(groups, operands.AccessPolicies...), operands.Certificates...), cleanup...)
 		for _, obj := range groups {
 			Expect(client.IgnoreNotFound(k8sClient.Delete(ctx, obj))).To(Succeed())

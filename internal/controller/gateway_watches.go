@@ -46,7 +46,7 @@ var requiredGatewayAPIs = []gatewayAPIResource{
 	{gatewayAPI, "gatewayclasses", gatewayClassKind, false},
 	{gatewayAPI, "gateways", "Gateway", true},
 	{gatewayAPI, "httproutes", "HTTPRoute", true},
-	{gatewayAPI, "backendtlspolicies", "BackendTLSPolicy", true},
+	{envoyAPI, "backends", "Backend", true},
 	{envoyAPI, "envoyproxies", "EnvoyProxy", true},
 	{envoyAPI, "clienttrafficpolicies", "ClientTrafficPolicy", true},
 	{envoyAPI, "securitypolicies", "SecurityPolicy", true},

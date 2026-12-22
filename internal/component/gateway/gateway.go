@@ -45,6 +45,10 @@ const (
 	fieldType             = "type"
 	fieldGroup            = "group"
 	fieldPort             = "port"
+	fieldTLS              = "tls"
+	backendKind           = "Backend"
+	authorizationBackend  = "authorization"
+	apiBackend            = "api"
 	DefaultAuthorinoImage = "registry.redhat.io/rhcl-1/authorino-rhel9@sha256:fb72464b7c88f036afad7667ccdbe7a465919a5722f492e7da3598399ac13c16"
 	DefaultEnvoyImage     = "registry.redhat.io/openshift-service-mesh/istio-proxyv2-rhel9@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954"
 )
@@ -64,11 +68,12 @@ type Component struct {
 // Operands groups objects by readiness dependency, not just apply order. The
 // controller keeps the route unpublished until the other stages are ready.
 type Operands struct {
-	Certificates                        []client.Object
-	Proxy                               []client.Object
-	Authorino, AuthConfig               client.Object
-	AuthorizationTLS, BackendTLS, Route client.Object
-	AccessPolicies                      []client.Object
+	Certificates                     []client.Object
+	Proxy                            []client.Object
+	Authorino, AuthConfig            client.Object
+	AuthorizationBackend, APIBackend client.Object
+	Route                            client.Object
+	AccessPolicies                   []client.Object
 }
 
 func URL(namespace string) string {
@@ -97,13 +102,13 @@ func (c Component) render(name string, tls *hyperfleetv1alpha1.TLSSpec) Operands
 		ca = tls.CAConfigMapName
 	}
 	return Operands{
-		Certificates:     c.certificates(name, tls == nil),
-		Proxy:            c.proxy(name),
-		Authorino:        c.authorino(name),
-		AccessPolicies:   RenderAccessPolicies(name, c.Namespace),
-		AuthorizationTLS: c.backendTLS(name, authorinoService, "authorization", CAName),
-		BackendTLS:       c.backendTLS(name, c.APIService, "api", ca),
-		Route:            c.route(name),
+		Certificates:         c.certificates(name, tls == nil),
+		Proxy:                c.proxy(name),
+		Authorino:            c.authorino(name),
+		AccessPolicies:       RenderAccessPolicies(name, c.Namespace),
+		AuthorizationBackend: c.backend(name, authorinoService, authorizationBackend, CAName, authorinoGRPCPort),
+		APIBackend:           c.backend(name, c.APIService, apiBackend, ca, c.APIPort),
+		Route:                c.route(name),
 	}
 }
 
@@ -149,7 +154,7 @@ func (c Component) proxy(instance string) []client.Object {
 			}},
 			"listeners": []any{map[string]any{
 				fieldName: listenerHTTPS, fieldPort: int64(443), "protocol": "HTTPS",
-				"tls":           map[string]any{"mode": "Terminate", "certificateRefs": []any{map[string]any{fieldName: listenerTLSName}}},
+				fieldTLS:        map[string]any{"mode": "Terminate", "certificateRefs": []any{map[string]any{fieldName: listenerTLSName}}},
 				"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Same"}},
 			}},
 		}),
@@ -162,7 +167,7 @@ func (c Component) authorino(instance string) client.Object {
 		image = DefaultAuthorinoImage
 	}
 	tls := func(secret string) map[string]any {
-		return map[string]any{"tls": map[string]any{"enabled": true, "certSecretRef": map[string]any{fieldName: secret}}}
+		return map[string]any{fieldTLS: map[string]any{"enabled": true, "certSecretRef": map[string]any{fieldName: secret}}}
 	}
 	return c.object(instance, "operator.authorino.kuadrant.io", "v1beta1", "Authorino", AuthorinoName, map[string]any{
 		"image": image, "clusterWide": false, "authConfigLabelSelectors": generalGatewaySelector + "=" + generalGatewayLabel,
@@ -170,19 +175,27 @@ func (c Component) authorino(instance string) client.Object {
 	})
 }
 
-func (c Component) backendTLS(instance, service, suffix, ca string) client.Object {
-	return c.object(instance, gatewayGroup, "v1", "BackendTLSPolicy", gatewayServiceName+"-"+suffix, map[string]any{
-		"targetRefs": []any{map[string]any{fieldGroup: "", fieldKind: "Service", fieldName: service}},
-		"validation": map[string]any{"hostname": dnsName(service, c.Namespace),
+// backend uses Envoy Gateway's Backend instead of BackendTLSPolicy, which the
+// Gateway API CRDs of OpenShift 4.20 and 4.21 do not have. Envoy also checks
+// the certificate's DNS name against sni.
+func (c Component) backend(instance, service, suffix, ca string, port int64) client.Object {
+	host := dnsName(service, c.Namespace)
+	return c.object(instance, envoyGroup, "v1alpha1", backendKind, gatewayServiceName+"-"+suffix, map[string]any{
+		"endpoints": []any{map[string]any{"fqdn": map[string]any{"hostname": host, fieldPort: port}}},
+		fieldTLS: map[string]any{"sni": host,
 			"caCertificateRefs": []any{map[string]any{fieldGroup: "", fieldKind: "ConfigMap", fieldName: ca}}},
 	})
+}
+
+func backendRef(suffix string) map[string]any {
+	return map[string]any{fieldGroup: envoyGroup, fieldKind: backendKind, fieldName: gatewayServiceName + "-" + suffix}
 }
 
 func (c Component) route(instance string) client.Object {
 	return c.object(instance, gatewayGroup, "v1", "HTTPRoute", gatewayServiceName, map[string]any{
 		"parentRefs": []any{map[string]any{fieldName: gatewayServiceName, "sectionName": listenerHTTPS}},
 		"rules": []any{map[string]any{
-			"backendRefs": []any{map[string]any{fieldName: c.APIService, fieldPort: c.APIPort}},
+			"backendRefs": []any{backendRef(apiBackend)},
 		}},
 	})
 }

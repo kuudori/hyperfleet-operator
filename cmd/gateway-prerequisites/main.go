@@ -73,7 +73,7 @@ var pinned = []struct {
 	{"Authorino", []manifest{{"authorino.yaml", "717230dd9c24a69b2792fdda7a35cc165efc52e8463147f7b9d9540a23a8d457"}}},
 	{"Envoy Gateway", []manifest{
 		{"envoy-rbac.yaml", "8614d3e62b4593f5fcce93cc91c54ad323ce4575bf9939b0d5c452da751cff41"},
-		{"envoy-gateway.yaml", "c459008a2195eabfdc24afb2c297690544e56f7708b8f9590069b093e62cfae7"},
+		{"envoy-gateway.yaml", "bc3ef61282ff10e03cfb88501629f565806551a410fb002f19aa65dd63d6c63c"},
 		{"gatewayclass.yaml", "dfc6f2c069ae8dcf047576b6bbc59c483ec19c4da6a01dcfb632ed5149630fd7"},
 	}},
 }

@@ -87,8 +87,8 @@ type HyperFleetConfigReconciler struct {
 // +kubebuilder:rbac:groups="",resources=services;serviceaccounts;configmaps,verbs=get;list;watch;create;update;patch,namespace=hyperfleet-system
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch,namespace=hyperfleet-system
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete,namespace=hyperfleet-system
-// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=gateways;httproutes;backendtlspolicies,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
-// +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=envoyproxies;clienttrafficpolicies;securitypolicies;envoyextensionpolicies,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
+// +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=gateways;httproutes,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
+// +kubebuilder:rbac:groups=gateway.envoyproxy.io,resources=backends;envoyproxies;clienttrafficpolicies;securitypolicies;envoyextensionpolicies,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
 // +kubebuilder:rbac:groups=cert-manager.io,resources=issuers;certificates,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
 // +kubebuilder:rbac:groups=operator.authorino.kuadrant.io,resources=authorinos,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
 // +kubebuilder:rbac:groups=authorino.kuadrant.io,resources=authconfigs,verbs=get;list;watch;create;patch;delete,namespace=hyperfleet-system
@@ -100,7 +100,7 @@ type HyperFleetConfigReconciler struct {
 // API discovery alone cannot distinguish an established custom resource from
 // a definition in the process of being removed. Limit the startup GET to the
 // definitions required for gateway watches; the manager cannot install them.
-// +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,resourceNames=gatewayclasses.gateway.networking.k8s.io;gateways.gateway.networking.k8s.io;httproutes.gateway.networking.k8s.io;backendtlspolicies.gateway.networking.k8s.io;envoyproxies.gateway.envoyproxy.io;clienttrafficpolicies.gateway.envoyproxy.io;securitypolicies.gateway.envoyproxy.io;envoyextensionpolicies.gateway.envoyproxy.io;issuers.cert-manager.io;certificates.cert-manager.io;authorinos.operator.authorino.kuadrant.io;authconfigs.authorino.kuadrant.io,verbs=get
+// +kubebuilder:rbac:groups=apiextensions.k8s.io,resources=customresourcedefinitions,resourceNames=gatewayclasses.gateway.networking.k8s.io;gateways.gateway.networking.k8s.io;httproutes.gateway.networking.k8s.io;backends.gateway.envoyproxy.io;envoyproxies.gateway.envoyproxy.io;clienttrafficpolicies.gateway.envoyproxy.io;securitypolicies.gateway.envoyproxy.io;envoyextensionpolicies.gateway.envoyproxy.io;issuers.cert-manager.io;certificates.cert-manager.io;authorinos.operator.authorino.kuadrant.io;authconfigs.authorino.kuadrant.io,verbs=get
 // Referenced Secret metadata supports rollout hashes and rotation events.
 // The gateway creates its signer and may delete only the named, owned signer.
 // The operator never writes partner Secrets. Every referenced Secret
