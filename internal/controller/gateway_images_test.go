@@ -36,7 +36,7 @@ func TestValidateGatewayImageOverrides(t *testing.T) {
 		{
 			name:      "qualified digest references are accepted",
 			authorino: "quay.io/kuadrant/authorino@sha256:7cd154fd67782980cdfc4d38e26778371344ffd77bf230ca884cebac96b4b8c1",
-			envoy:     "docker.io/envoyproxy/envoy@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994",
+			envoy:     "registry.redhat.io/openshift-service-mesh/istio-proxyv2-rhel9@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954",
 		},
 		{
 			name:      "mirrored digest references are accepted",

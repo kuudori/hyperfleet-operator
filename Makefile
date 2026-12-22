@@ -357,8 +357,8 @@ export RELATED_IMAGE_HYPERFLEET_OPERATOR ?= $(OPERATOR_IMG)
 export RELATED_IMAGE_HYPERFLEET_API ?= quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-api:latest
 export RELATED_IMAGE_HYPERFLEET_SENTINEL ?= quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-sentinel:latest
 export RELATED_IMAGE_HYPERFLEET_DESIRE_STORE ?= quay.io/redhat-services-prod/hyperfleet-tenant/hyperfleet/hyperfleet-desire-store:latest
-export RELATED_IMAGE_HYPERFLEET_GATEWAY_AUTHORINO ?= quay.io/kuadrant/authorino@sha256:7cd154fd67782980cdfc4d38e26778371344ffd77bf230ca884cebac96b4b8c1
-export RELATED_IMAGE_HYPERFLEET_GATEWAY_ENVOY ?= docker.io/envoyproxy/envoy@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994
+export RELATED_IMAGE_HYPERFLEET_GATEWAY_AUTHORINO ?= registry.redhat.io/rhcl-1/authorino-rhel9@sha256:fb72464b7c88f036afad7667ccdbe7a465919a5722f492e7da3598399ac13c16
+export RELATED_IMAGE_HYPERFLEET_GATEWAY_ENVOY ?= registry.redhat.io/openshift-service-mesh/istio-proxyv2-rhel9@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954
 # Sentinel broker backend: rabbitmq (the operator's default, no extra settings) or
 # googlepubsub, which also needs BROKER_GOOGLEPUBSUB_PROJECT_ID. Only googlepubsub
 # adds broker variables to the operator Deployment (config/overlays/googlepubsub).

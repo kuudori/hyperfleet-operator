@@ -14,7 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-//nolint:goconst // Rendered maps mirror the prerequisite CRDs.
 package gateway
 
 import (
@@ -41,8 +40,13 @@ const (
 	selfSignedName        = "hyperfleet-gateway-selfsigned"
 	authorinoOIDC         = AuthorinoName + "-authorino-oidc"
 	certGroup             = "cert-manager.io"
-	DefaultAuthorinoImage = "quay.io/kuadrant/authorino@sha256:7cd154fd67782980cdfc4d38e26778371344ffd77bf230ca884cebac96b4b8c1"
-	DefaultEnvoyImage     = "docker.io/envoyproxy/envoy@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994"
+	fieldName             = "name"
+	fieldKind             = "kind"
+	fieldType             = "type"
+	fieldGroup            = "group"
+	fieldPort             = "port"
+	DefaultAuthorinoImage = "registry.redhat.io/rhcl-1/authorino-rhel9@sha256:fb72464b7c88f036afad7667ccdbe7a465919a5722f492e7da3598399ac13c16"
+	DefaultEnvoyImage     = "registry.redhat.io/openshift-service-mesh/istio-proxyv2-rhel9@sha256:ae0042b86a8eb4cbf5c784f24a4ddebfff23e69e972f812aa31f30e800f68954"
 )
 
 // WristbandSigningKeySecretName is the operator-managed RSA Secret that signs
@@ -128,24 +132,24 @@ func (c Component) proxy(instance string) []client.Object {
 	}
 	return []client.Object{
 		c.object(instance, envoyGroup, "v1alpha1", "EnvoyProxy", gatewayServiceName, map[string]any{
-			"provider": map[string]any{"type": "Kubernetes", "kubernetes": map[string]any{
-				"envoyService": map[string]any{"name": gatewayServiceName, "type": "ClusterIP"},
-				"envoyDeployment": map[string]any{"name": gatewayServiceName, "replicas": int64(1),
+			"provider": map[string]any{fieldType: "Kubernetes", "kubernetes": map[string]any{
+				"envoyService": map[string]any{fieldName: gatewayServiceName, fieldType: "ClusterIP"},
+				"envoyDeployment": map[string]any{fieldName: gatewayServiceName, "replicas": int64(1),
 					"container": map[string]any{"image": image}},
 			}},
 			"telemetry": map[string]any{"accessLog": map[string]any{"settings": []any{map[string]any{
-				"format": map[string]any{"type": "Text", "text": "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT% %REQ(:METHOD)% %REQ_WITHOUT_QUERY(:PATH)% %RESPONSE_CODE% %RESPONSE_CODE_DETAILS%\n"},
-				"sinks":  []any{map[string]any{"type": "File", "file": map[string]any{"path": "/dev/stdout"}}},
+				"format": map[string]any{fieldType: "Text", "text": "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT% %REQ(:METHOD)% %REQ_WITHOUT_QUERY(:PATH)% %RESPONSE_CODE% %RESPONSE_CODE_DETAILS%\n"},
+				"sinks":  []any{map[string]any{fieldType: "File", "file": map[string]any{"path": "/dev/stdout"}}},
 			}}}},
 		}),
 		c.object(instance, gatewayGroup, "v1", "Gateway", gatewayServiceName, map[string]any{
 			"gatewayClassName": ClassName,
 			"infrastructure": map[string]any{"parametersRef": map[string]any{
-				"group": envoyGroup, "kind": "EnvoyProxy", "name": gatewayServiceName,
+				fieldGroup: envoyGroup, fieldKind: "EnvoyProxy", fieldName: gatewayServiceName,
 			}},
 			"listeners": []any{map[string]any{
-				"name": listenerHTTPS, "port": int64(443), "protocol": "HTTPS",
-				"tls":           map[string]any{"mode": "Terminate", "certificateRefs": []any{map[string]any{"name": listenerTLSName}}},
+				fieldName: listenerHTTPS, fieldPort: int64(443), "protocol": "HTTPS",
+				"tls":           map[string]any{"mode": "Terminate", "certificateRefs": []any{map[string]any{fieldName: listenerTLSName}}},
 				"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "Same"}},
 			}},
 		}),
@@ -158,7 +162,7 @@ func (c Component) authorino(instance string) client.Object {
 		image = DefaultAuthorinoImage
 	}
 	tls := func(secret string) map[string]any {
-		return map[string]any{"tls": map[string]any{"enabled": true, "certSecretRef": map[string]any{"name": secret}}}
+		return map[string]any{"tls": map[string]any{"enabled": true, "certSecretRef": map[string]any{fieldName: secret}}}
 	}
 	return c.object(instance, "operator.authorino.kuadrant.io", "v1beta1", "Authorino", AuthorinoName, map[string]any{
 		"image": image, "clusterWide": false, "authConfigLabelSelectors": generalGatewaySelector + "=" + generalGatewayLabel,
@@ -168,17 +172,17 @@ func (c Component) authorino(instance string) client.Object {
 
 func (c Component) backendTLS(instance, service, suffix, ca string) client.Object {
 	return c.object(instance, gatewayGroup, "v1", "BackendTLSPolicy", gatewayServiceName+"-"+suffix, map[string]any{
-		"targetRefs": []any{map[string]any{"group": "", "kind": "Service", "name": service}},
+		"targetRefs": []any{map[string]any{fieldGroup: "", fieldKind: "Service", fieldName: service}},
 		"validation": map[string]any{"hostname": dnsName(service, c.Namespace),
-			"caCertificateRefs": []any{map[string]any{"group": "", "kind": "ConfigMap", "name": ca}}},
+			"caCertificateRefs": []any{map[string]any{fieldGroup: "", fieldKind: "ConfigMap", fieldName: ca}}},
 	})
 }
 
 func (c Component) route(instance string) client.Object {
 	return c.object(instance, gatewayGroup, "v1", "HTTPRoute", gatewayServiceName, map[string]any{
-		"parentRefs": []any{map[string]any{"name": gatewayServiceName, "sectionName": listenerHTTPS}},
+		"parentRefs": []any{map[string]any{fieldName: gatewayServiceName, "sectionName": listenerHTTPS}},
 		"rules": []any{map[string]any{
-			"backendRefs": []any{map[string]any{"name": c.APIService, "port": c.APIPort}},
+			"backendRefs": []any{map[string]any{fieldName: c.APIService, fieldPort: c.APIPort}},
 		}},
 	})
 }
@@ -189,7 +193,7 @@ func (c Component) certificates(instance string, generatedAPI bool) []client.Obj
 	}
 	cert := func(name, issuer string, extra map[string]any) client.Object {
 		extra["secretName"] = name
-		extra["issuerRef"] = map[string]any{"name": issuer, "kind": "Issuer", "group": certGroup}
+		extra["issuerRef"] = map[string]any{fieldName: issuer, fieldKind: "Issuer", fieldGroup: certGroup}
 		return c.object(instance, certGroup, "v1", "Certificate", name, extra)
 	}
 	leaf := func(name, service string) client.Object {

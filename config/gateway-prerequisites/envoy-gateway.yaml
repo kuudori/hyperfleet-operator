@@ -62334,20 +62334,8 @@ data:
       kubernetes:
         deploy:
           type: GatewayNamespace
-        rateLimitDeployment:
-          container:
-            image: docker.io/envoyproxy/ratelimit@sha256:c695e3a40d6047621ed05346147f23c919beb50a7943b1e32a241b549362a93f
-          patch:
-            type: StrategicMerge
-            value:
-              spec:
-                template:
-                  spec:
-                    containers:
-                    - imagePullPolicy: IfNotPresent
-                      name: envoy-ratelimit
         shutdownManager:
-          image: docker.io/envoyproxy/gateway@sha256:defcc385af0998a5e879d56c2760825cd6f107b2ddd62002166c3731f8173164
+          image: quay.io/rh-ee-dandreev/hf-envoy-gateway-test@sha256:c3479496cad4cc37e68fb16f9aa7522834984a7d9c93552223283032f47836ab
       type: Kubernetes
 ---
 # Source: gateway-helm/templates/envoy-gateway-rbac.yaml
@@ -62764,7 +62752,7 @@ spec:
           value: eg-gateway-helm
         - name: KUBERNETES_CLUSTER_DOMAIN
           value: cluster.local
-        image: docker.io/envoyproxy/gateway@sha256:defcc385af0998a5e879d56c2760825cd6f107b2ddd62002166c3731f8173164
+        image: quay.io/rh-ee-dandreev/hf-envoy-gateway-test@sha256:c3479496cad4cc37e68fb16f9aa7522834984a7d9c93552223283032f47836ab
         imagePullPolicy: IfNotPresent
         startupProbe:
           failureThreshold: 30
@@ -63011,7 +62999,7 @@ spec:
               fieldPath: metadata.namespace
         - name: KUBERNETES_CLUSTER_DOMAIN
           value: cluster.local
-        image: docker.io/envoyproxy/gateway@sha256:defcc385af0998a5e879d56c2760825cd6f107b2ddd62002166c3731f8173164
+        image: quay.io/rh-ee-dandreev/hf-envoy-gateway-test@sha256:c3479496cad4cc37e68fb16f9aa7522834984a7d9c93552223283032f47836ab
         imagePullPolicy: IfNotPresent
         name: envoy-gateway-certgen
         securityContext:

@@ -227,7 +227,7 @@ func TestReadStdinCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdin = r
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	start := time.Now()
 	if _, err := readStdin(ctx); !errors.Is(err, context.Canceled) {
@@ -249,7 +249,7 @@ func TestReadStdinCancellation(t *testing.T) {
 		_, _ = w2.Write([]byte("kubeconfig"))
 		_ = w2.Close()
 	}()
-	data, err := readStdin(context.Background())
+	data, err := readStdin(t.Context())
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}

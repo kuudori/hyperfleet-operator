@@ -103,17 +103,11 @@ spec:
   # does not make OLM the owner of the shared controllers or their CRDs.
   relatedImages:
   - name: gateway-envoy-controller
-    image: docker.io/envoyproxy/gateway@sha256:defcc385af0998a5e879d56c2760825cd6f107b2ddd62002166c3731f8173164
-  - name: gateway-envoy-ratelimit
-    image: docker.io/envoyproxy/ratelimit@sha256:c695e3a40d6047621ed05346147f23c919beb50a7943b1e32a241b549362a93f
+    image: quay.io/rh-ee-dandreev/hf-envoy-gateway-test@sha256:c3479496cad4cc37e68fb16f9aa7522834984a7d9c93552223283032f47836ab
   - name: gateway-authorino-operator
-    image: quay.io/kuadrant/authorino-operator@sha256:2f1802c0f8d0f41c0a610f4953f5e9a30b1b09d5fdbae7fab40c1578f6462293
-  - name: gateway-cert-manager-cainjector
-    image: quay.io/jetstack/cert-manager-cainjector@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f
-  - name: gateway-cert-manager-controller
-    image: quay.io/jetstack/cert-manager-controller@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc
-  - name: gateway-cert-manager-webhook
-    image: quay.io/jetstack/cert-manager-webhook@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458
+    image: registry.redhat.io/rhcl-1/authorino-rhel9-operator@sha256:dd4629ca035b962fce6871fcab1e5e54bc24312a952fe0454a657c18b9b29402
+  - name: gateway-cert-manager
+    image: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9@sha256:fc851c7419e0127778c56c085633fe96fd0d1fe4840f0ec297f03332d43130c0
   - name: gateway-cert-manager-acmesolver
-    image: quay.io/jetstack/cert-manager-acmesolver@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7
+    image: registry.redhat.io/cert-manager/jetstack-cert-manager-acmesolver-rhel9@sha256:4869bfc7b7f646925d337987d838c37aca6246b32c173156c961e25baef8571b
   version: 0.0.0

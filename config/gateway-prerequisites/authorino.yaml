@@ -3943,8 +3943,8 @@ spec:
         - /manager
         env:
         - name: RELATED_IMAGE_AUTHORINO
-          value: quay.io/kuadrant/authorino@sha256:7cd154fd67782980cdfc4d38e26778371344ffd77bf230ca884cebac96b4b8c1
-        image: quay.io/kuadrant/authorino-operator@sha256:2f1802c0f8d0f41c0a610f4953f5e9a30b1b09d5fdbae7fab40c1578f6462293
+          value: registry.redhat.io/rhcl-1/authorino-rhel9@sha256:fb72464b7c88f036afad7667ccdbe7a465919a5722f492e7da3598399ac13c16
+        image: registry.redhat.io/rhcl-1/authorino-rhel9-operator@sha256:dd4629ca035b962fce6871fcab1e5e54bc24312a952fe0454a657c18b9b29402
         livenessProbe:
           httpGet:
             path: /healthz

@@ -15,8 +15,6 @@ limitations under the License.
 */
 
 // The expected values are the public fields of the CRDs and proxy config.
-//
-//nolint:goconst
 package gateway_test
 
 import (
@@ -32,13 +30,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/yaml"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	hyperfleetv1alpha1 "github.com/openshift-hyperfleet/hyperfleet-operator/api/v1alpha1"
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/component/gateway"
 )
+
+const nameKey = "name"
 
 func TestRenderAccessPolicies(t *testing.T) {
 	g := NewWithT(t)
@@ -50,7 +49,7 @@ func TestRenderAccessPolicies(t *testing.T) {
 		refs, _, err := unstructured.NestedSlice(u.Object, "spec", "targetRefs")
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(refs).To(Equal([]any{map[string]any{
-			"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "hyperfleet-gateway", "sectionName": "https",
+			"group": "gateway.networking.k8s.io", "kind": "Gateway", nameKey: "hyperfleet-gateway", "sectionName": "https",
 		}}))
 	}
 	u := policies[0].(*unstructured.Unstructured)
@@ -115,7 +114,7 @@ func TestAccessPoliciesAgainstPinnedEnvoyCRDs(t *testing.T) {
 	g.Expect(err).NotTo(HaveOccurred())
 	t.Cleanup(func() { g.Expect(f.Close()).To(Succeed()) })
 	decoder := yaml.NewYAMLOrJSONDecoder(f, 4096)
-	env := &envtest.Environment{BinaryAssetsDirectory: assets, UseExistingCluster: ptr.To(false)}
+	env := &envtest.Environment{BinaryAssetsDirectory: assets, UseExistingCluster: new(false)}
 	for {
 		var doc unstructured.Unstructured
 		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {

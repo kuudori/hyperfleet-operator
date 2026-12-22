@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
@@ -62,7 +61,7 @@ func TestGuardedOperandsAgainstAPIServer(t *testing.T) {
 		t.Skip("requires kube-apiserver and etcd; use make test")
 	}
 	g := NewWithT(t)
-	env := &envtest.Environment{UseExistingCluster: ptr.To(false)}
+	env := &envtest.Environment{UseExistingCluster: new(false)}
 	cfg, err := env.Start()
 	g.Expect(err).NotTo(HaveOccurred())
 	t.Cleanup(func() { g.Expect(env.Stop()).To(Succeed()) })

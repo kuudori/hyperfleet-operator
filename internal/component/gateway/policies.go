@@ -15,8 +15,6 @@ limitations under the License.
 */
 
 // The Envoy Gateway spec maps intentionally follow the pinned CRD field names.
-//
-//nolint:goconst
 package gateway
 
 import (
@@ -91,19 +89,19 @@ func RenderAccessPolicies(crName, namespace string) []client.Object {
 				"failOpen": false,
 				"timeout":  "1s",
 				"grpc": map[string]any{
-					"backendRefs": []any{map[string]any{"name": authorinoService, "port": authorinoGRPCPort}},
+					"backendRefs": []any{map[string]any{fieldName: authorinoService, fieldPort: authorinoGRPCPort}},
 				},
 			},
 		}),
 		policy(crName, namespace, "EnvoyExtensionPolicy", map[string]any{
-			"lua": []any{map[string]any{"type": "Inline", "inline": wristbandHandoffProgram}},
+			"lua": []any{map[string]any{fieldType: "Inline", "inline": wristbandHandoffProgram}},
 		}),
 	}
 }
 
 func policy(crName, namespace, kind string, spec map[string]any) *unstructured.Unstructured {
 	spec["targetRefs"] = []any{map[string]any{
-		"group": gatewayGroup, "kind": "Gateway", "name": gatewayServiceName, "sectionName": listenerHTTPS,
+		fieldGroup: gatewayGroup, fieldKind: "Gateway", fieldName: gatewayServiceName, "sectionName": listenerHTTPS,
 	}}
 	obj := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
 	obj.SetGroupVersionKind(schema.GroupVersionKind{Group: envoyGroup, Version: "v1alpha1", Kind: kind})

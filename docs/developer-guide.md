@@ -176,6 +176,8 @@ Select the connected test cluster in your kubeconfig and use an installer author
 make deploy GATEWAY_PREREQUISITES=true
 ```
 
+The Envoy proxy, cert-manager and Authorino images come from `registry.redhat.io`, which requires authentication. A cluster without a global pull secret needs credentials on every node. See [Kind node registry credentials](#kind-node-registry-credentials).
+
 The command verifies the [pinned manifests](../config/gateway-prerequisites/README.md), installs missing prerequisites, and waits for readiness before deploying the operator. It does not enable or expose the gateway. The bootstrap runs only on Kubernetes 1.33–1.36, the window qualified for the pinned prerequisites, independent of the base operator's support floor.
 
 - **Retry:** Rerun an interrupted bootstrap. Compatible prerequisites are reused unchanged. Fix partial or incompatible prerequisite sets installed by another tool through their original installer.
@@ -279,11 +281,44 @@ disposable Kind cluster. It leaves cert-manager installation to the gateway
 bootstrap, then verifies workload readiness, drift repair, route recreation,
 generated Envoy Deployment recreation, and garbage collection while shared
 prerequisites remain installed.
-Point `KUBECONFIG` at the dedicated cluster's file:
+Give the Kind nodes `registry.redhat.io` credentials first, as described in
+[Kind node registry credentials](#kind-node-registry-credentials), and point
+`KUBECONFIG` at the dedicated cluster's file:
 
 ```sh
 make test-e2e-gateway-kind KIND_CLUSTER=hyperfleet-gateway-dev
 ```
+
+#### Kind node registry credentials
+
+The gateway pulls the Envoy proxy, cert-manager and Authorino from
+`registry.redhat.io`. A Kind node has no global pull secret, so the pods stay in
+`ImagePullBackOff` until the kubelet on each node holds credentials. You need a
+Red Hat registry account or a registry service account.
+
+1. Write a `config.json` with inline `auths` credentials for `registry.redhat.io`.
+   A `credsStore` or `credHelpers` entry does not work, because the node has no
+   credential helper binary.
+2. Set `KUBECONFIG` to a dedicated file and create the cluster by name. The
+   target `pre-e2e-checks` fails unless `KUBECONFIG` is set and the file exists.
+   Pass a node image inside the Kubernetes 1.33–1.36 window of the pinned
+   prerequisites. A newer default node image makes the bootstrap fail.
+3. Copy the file to each node and restart the kubelet. Use `podman` instead of
+   `docker` when kind runs on podman.
+
+```sh
+export KUBECONFIG="$PWD/hyperfleet-gateway-dev.kubeconfig"
+kind create cluster --name hyperfleet-gateway-dev --image kindest/node:v1.36.1
+for node in $(kind get nodes --name hyperfleet-gateway-dev); do
+  docker cp /path/to/config.json "${node}:/var/lib/kubelet/config.json"
+  docker exec "${node}" systemctl restart kubelet.service
+done
+make test-e2e-gateway-kind KIND_CLUSTER=hyperfleet-gateway-dev
+```
+
+The make target reuses the existing cluster of that name. A passing run deletes
+the cluster, so repeat the procedure for each new cluster. Do not commit the
+`config.json` file.
 
 ### E2E - CI
 

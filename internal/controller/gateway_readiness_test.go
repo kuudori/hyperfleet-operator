@@ -24,7 +24,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/utils/ptr"
 
 	"github.com/openshift-hyperfleet/hyperfleet-operator/internal/component/gateway"
 )
@@ -153,7 +152,7 @@ func TestGatewayRequiresCompletedDeploymentRollout(t *testing.T) {
 		{"updated replica not available", 2, 1, 1, 0, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Replicas: ptr.To[int32](1)},
+			d := &appsv1.Deployment{Spec: appsv1.DeploymentSpec{Replicas: new(int32(1))},
 				Status: appsv1.DeploymentStatus{ObservedGeneration: tt.observed, Replicas: tt.total,
 					UpdatedReplicas: tt.updated, AvailableReplicas: tt.available}}
 			d.Generation = 2

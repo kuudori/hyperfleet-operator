@@ -68,12 +68,12 @@ var pinned = []struct {
 	files []manifest
 }{
 	{"cert-manager", []manifest{
-		{"cert-manager.yaml", "36dc703d4db4a5a876ca7b121788d473d28f4b4836bfb6f22fecfde049ab3884"},
+		{"cert-manager.yaml", "ff6a3a6fa35fb15cabfd85564124536d6b357876c335feb5b6e4a86f03104962"},
 	}},
-	{"Authorino", []manifest{{"authorino.yaml", "ba2ca5d558cb7f7175e9ed6569b1ffcab2e24c9e2464cdf664ca4cc7916eb768"}}},
+	{"Authorino", []manifest{{"authorino.yaml", "717230dd9c24a69b2792fdda7a35cc165efc52e8463147f7b9d9540a23a8d457"}}},
 	{"Envoy Gateway", []manifest{
 		{"envoy-rbac.yaml", "8614d3e62b4593f5fcce93cc91c54ad323ce4575bf9939b0d5c452da751cff41"},
-		{"envoy-gateway.yaml", "471b2cdbea76e3de202f3ed2736f68c2a1625a3833cce7d58195a100fa067ff7"},
+		{"envoy-gateway.yaml", "c459008a2195eabfdc24afb2c297690544e56f7708b8f9590069b093e62cfae7"},
 		{"gatewayclass.yaml", "dfc6f2c069ae8dcf047576b6bbc59c483ec19c4da6a01dcfb632ed5149630fd7"},
 	}},
 }

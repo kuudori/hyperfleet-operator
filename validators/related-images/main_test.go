@@ -119,7 +119,7 @@ func TestPrerequisiteImageInventory(t *testing.T) {
 	// The Authorino fallback is also the production manager's runtime pin.
 	// The generated CSV gets it from the manager environment, not the supplement.
 	images[gateway.DefaultAuthorinoImage] = false
-	// Include the embedded Envoy rate-limit config and the cert-manager
+	// Include the embedded Envoy shutdown manager and the cert-manager
 	// solver argument as well as workload Pod templates.
 	pullspec := regexp.MustCompile(`[a-z0-9.-]+(?::[0-9]+)?/[a-z0-9_./-]+@sha256:[a-f0-9]{64}`)
 	files, err := filepath.Glob("../../config/gateway-prerequisites/*.yaml")
