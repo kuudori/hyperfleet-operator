@@ -74,7 +74,7 @@ func TestVerifyGatewayServingTLS(t *testing.T) {
 	}
 }
 
-func certificate(t *testing.T, issuer *x509.Certificate, issuerKey *ecdsa.PrivateKey, host string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
+func certificate(t testing.TB, issuer *x509.Certificate, issuerKey *ecdsa.PrivateKey, host string) (*x509.Certificate, *ecdsa.PrivateKey, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

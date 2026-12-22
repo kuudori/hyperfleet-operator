@@ -163,6 +163,9 @@ client's trust pool. Broker and other connections keep their default trust.
   leaves the workloads unchanged. Disabling the gateway still prunes the operands it
   owns through the APIs that remain served, so a prerequisite API removed
   after startup does not block cleanup of the rest.
+- **Rollouts:** the API route stays published while the API or a shared
+  gateway controller rolls out. If `spec` changes while a shared controller is
+  not ready, the operator withdraws the route until it can apply the change.
 - **API TLS:** with `spec.api.tls` unset, the operator generates API serving
   TLS from its internal CA and the gateway verifies it. With `spec.api.tls`
   set, admission additionally requires `caConfigMapName`, and the gateway

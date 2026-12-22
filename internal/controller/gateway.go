@@ -131,8 +131,8 @@ func (r *HyperFleetConfigReconciler) reconcileGateway(ctx context.Context, cr *h
 // live object changed after the verified read, not that trust or readiness was
 // lost; the requeue re-verifies and re-applies while the last verified route
 // keeps serving.
-func withdrawRoute(publish bool, err error) bool {
-	if publish && err == nil {
+func withdrawRoute(keep bool, err error) bool {
+	if keep && err == nil {
 		return false
 	}
 	var status *apierrors.StatusError
@@ -145,10 +145,11 @@ func withdrawRoute(publish bool, err error) bool {
 func (r *HyperFleetConfigReconciler) reconcileEnabledGateway(ctx context.Context, cr *hyperfleetv1alpha1.HyperFleetConfig, c gateway.Component) (_ gatewayState, err error) {
 	var route client.Object
 	// Once route publication starts, let route status converge. Before that,
-	// any failure or lost dependency must withdraw a previously published route.
-	var publish bool
+	// any failure or lost trust must withdraw a previously published route.
+	// A rollout is neither: the proxy and the old API pods keep serving.
+	var keepRoute bool
 	defer func() {
-		if !withdrawRoute(publish, err) {
+		if !withdrawRoute(keepRoute, err) {
 			return
 		}
 		if route == nil {
@@ -158,6 +159,8 @@ func (r *HyperFleetConfigReconciler) reconcileEnabledGateway(ctx context.Context
 		err = errors.Join(err, deleteErr)
 	}()
 	if ready, err := r.gatewayPrerequisitesReady(ctx); err != nil || !ready {
+		// An unapplied spec change may revoke access, so it still withdraws the route.
+		keepRoute = cr.Status.ObservedGeneration == cr.Generation
 		return gatewayPending("Gateway prerequisites are not ready; check the gateway setup"), err
 	}
 	o, err := c.Render(cr)
@@ -185,10 +188,11 @@ func (r *HyperFleetConfigReconciler) reconcileEnabledGateway(ctx context.Context
 	}
 	// Preparation is complete. The controller can now switch the API to TLS,
 	// but must not switch Sentinel until the route and backend trust attach.
-	if ready, err := r.gatewayAPIReady(ctx, cr); !ready || err != nil {
+	if https, current, err := r.gatewayAPIRollout(ctx, cr); !https || !current || err != nil {
+		keepRoute = https
 		return gatewayAPIPending("Waiting for the API HTTPS rollout"), err
 	}
-	publish = true
+	keepRoute = true
 	if err := r.applyGatewayObject(ctx, cr, o.Route); err != nil {
 		return gatewayState{}, err
 	}
@@ -343,6 +347,12 @@ func attachedTo(target client.Object, section string, policy client.Object, fiel
 	return false
 }
 
+var gatewayPrerequisites = []client.ObjectKey{
+	{Namespace: "envoy-gateway-system", Name: "envoy-gateway"}, {Namespace: "authorino-operator", Name: "authorino-operator"},
+	{Namespace: certManager, Name: certManager}, {Namespace: certManager, Name: "cert-manager-cainjector"},
+	{Namespace: certManager, Name: certWebhook},
+}
+
 func (r *HyperFleetConfigReconciler) gatewayPrerequisitesReady(ctx context.Context) (bool, error) {
 	class := &unstructured.Unstructured{}
 	class.SetGroupVersionKind(schema.FromAPIVersionAndKind(gatewayAPI, gatewayClassKind))
@@ -353,11 +363,7 @@ func (r *HyperFleetConfigReconciler) gatewayPrerequisitesReady(ctx context.Conte
 	if err != nil || controller != gateway.ControllerName || !currentCondition(class, "Accepted") {
 		return false, nil
 	}
-	for _, key := range []client.ObjectKey{
-		{Namespace: "envoy-gateway-system", Name: "envoy-gateway"}, {Namespace: "authorino-operator", Name: "authorino-operator"},
-		{Namespace: certManager, Name: certManager}, {Namespace: certManager, Name: "cert-manager-cainjector"},
-		{Namespace: certManager, Name: certWebhook},
-	} {
+	for _, key := range gatewayPrerequisites {
 		var deployment appsv1.Deployment
 		if err := r.APIReader.Get(ctx, key, &deployment); err != nil {
 			return false, client.IgnoreNotFound(err)
@@ -387,15 +393,18 @@ func deploymentCurrent(d *appsv1.Deployment) bool {
 		d.Status.Replicas == *d.Spec.Replicas && d.Status.UpdatedReplicas == *d.Spec.Replicas && d.Status.AvailableReplicas == *d.Spec.Replicas
 }
 
-func (r *HyperFleetConfigReconciler) gatewayAPIReady(ctx context.Context, cr *hyperfleetv1alpha1.HyperFleetConfig) (bool, error) {
+// gatewayAPIRollout reports whether the API Deployment serves the verified
+// TLS Secret and whether its rollout is complete.
+func (r *HyperFleetConfigReconciler) gatewayAPIRollout(ctx context.Context, cr *hyperfleetv1alpha1.HyperFleetConfig) (https, current bool, err error) {
 	var api appsv1.Deployment
 	if err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: r.OperatorNamespace, Name: apicomponent.ResourceName}, &api); err != nil {
-		return false, client.IgnoreNotFound(err)
+		return false, false, client.IgnoreNotFound(err)
 	}
 	secret := gatewayAPITLSSecret(cr)
-	return deploymentCurrent(&api) && slices.ContainsFunc(api.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool {
+	https = slices.ContainsFunc(api.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool {
 		return v.Secret != nil && v.Secret.SecretName == secret
-	}), nil
+	})
+	return https, deploymentCurrent(&api), nil
 }
 
 func gatewayAPITLSSecret(cr *hyperfleetv1alpha1.HyperFleetConfig) string {

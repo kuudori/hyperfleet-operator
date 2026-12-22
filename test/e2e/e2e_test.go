@@ -147,12 +147,18 @@ var _ = Describe("gateway-capable first install", Label("gateway-kind"), func() 
 		Expect(sharedUID).NotTo(BeEmpty())
 
 		By("applying one gateway-enabled config and waiting for real workloads")
-		must("apply", "-f", "test/e2e/postgres.yaml", "-f", "test/e2e/rabbitmq.yaml")
+		postgres, err := newPostgresFixture(namespace)
+		Expect(err).NotTo(HaveOccurred())
+		ca := postgres.createTLSFixture([]string{
+			postgresOperandName, postgresOperandName + "." + namespace + ".svc"})
+		Expect(postgres.create(ctx)).To(Succeed())
+		must("patch", "deployment", postgresOperandName, "--type=merge",
+			"-p", `{"spec":{"template":{"spec":{"securityContext":{"runAsUser":999,"fsGroup":999}}}}}`)
+		must("apply", "-f", "test/e2e/rabbitmq.yaml")
 		must("rollout", "status", "deployment/"+postgresOperandName, "--timeout=3m")
 		must("rollout", "status", "deployment/"+rabbitmqOperandName, "--timeout=3m")
-		must("create", "secret", "generic", postgresSecretName, "--from-literal=db.host="+postgresOperandName,
-			"--from-literal=db.port=5432", "--from-literal=db.name=hyperfleet", "--from-literal=db.user=hyperfleet",
-			"--from-literal=db.password=password")
+		createHyperfleetAPIRole()
+		postgres.createDatabaseSecret(ca)
 		var cr hyperfleetv1alpha1.HyperFleetConfig
 		fixture := must("create", "--dry-run=client", "-f", "test/e2e/hyperfleetconfig.yaml", "-o", "json")
 		Expect(json.Unmarshal([]byte(fixture), &cr)).To(Succeed())
